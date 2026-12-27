@@ -5,7 +5,8 @@ import { createApp } from "../backend/src/app.ts";
 import { requirePermission } from "../backend/src/iam/security.ts";
 import { withScope } from "../backend/src/platform/scope.ts";
 import { issueOpaqueSecret } from "../backend/src/platform/secrets.ts";
-import { issueOperatorSession } from "../database/operator.ts";
+import { issueOperatorSession, setOperatorCredentials } from "../database/operator.ts";
+import { verify as verifyPassword } from "argon2";
 
 export async function verifyIam({ fixtures, owner, runtime }) {
   const [a, b, foreign] = fixtures;
@@ -34,6 +35,25 @@ export async function verifyIam({ fixtures, owner, runtime }) {
   const team = api(platform, groups);
   const roles = api(a.scope, access);
   const check = api(a.scope, review);
+  const credentialOperator = await issue(platform, "IDENTITY");
+  const password = randomUUID();
+  const credentialInput = { ...platform, operatorId: credentialOperator.userId,
+    email: "operator-" + randomUUID() + "@example.invalid", password };
+  await assert.rejects(setOperatorCredentials(owner, { ...credentialInput, operatorId: a.userId }));
+  await assert.rejects(setOperatorCredentials(owner, { ...credentialInput, tenantId: foreign.scope.tenantId }));
+  await setOperatorCredentials(owner, credentialInput);
+  const credential = await owner.credential.findFirstOrThrow({
+    where: { tenantId: platform.tenantId, userId: credentialOperator.userId, revokedAt: null },
+  });
+  assert.ok(credential.passwordHash.startsWith("$argon2id$"));
+  assert.equal(await verifyPassword(credential.passwordHash, password), true);
+  await api(platform, credentialOperator)("get", "/users", null, 401);
+  await setOperatorCredentials(owner, credentialInput);
+  assert.equal(await owner.credential.count({
+    where: { tenantId: platform.tenantId, userId: credentialOperator.userId, revokedAt: null },
+  }), 1);
+  assert.equal(await owner.auditLog.count({ where: { ...platform,
+    targetId: credentialOperator.userId, action: "setOperatorCredentials" } }), 2);
   await api(platform, null)("get", "/users", null, 401);
   await api(b.scope, access)("get", "/roles", null, 401);
   await api(foreign.scope, access)("get", "/roles", null, 401);

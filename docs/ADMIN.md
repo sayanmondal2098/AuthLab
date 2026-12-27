@@ -33,6 +33,15 @@ permissions or reset operator passwords. An operator cannot acquire custom
 permissions through the ordinary user or group APIs. Protect the privileged
 provisioning connection independently from the API.
 
+The operator-only provisioning module also supports setting an existing
+operator's email and Argon2id password through a privileged, tenant-scoped
+transaction. It revokes earlier credentials and invalidates existing sessions.
+Its `credentials` CLI accepts the tenant, platform application and operator
+IDs as arguments, and an `[email, password]` JSON array through standard
+input; never put the password in arguments, logs or version control. This
+does not enable interactive operator sign-in, and this provisioning flow
+has not yet been verified against an isolated PostgreSQL instance.
+
 ## Obtain a short-lived operator session
 
 Apply the [database migrations](DATABASE.md) first. Use a dedicated isolated

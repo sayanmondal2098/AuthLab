@@ -1,14 +1,43 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient, type OperatorDuty } from "../backend/src/generated/client.js";
-import { issueOpaqueSecret } from "../backend/src/platform/secrets.js";
+import { hashPassword, issueOpaqueSecret } from "../backend/src/platform/secrets.js";
 import { z } from "zod";
 
 const request = z.strictObject({
   tenantId: z.uuid(), applicationId: z.uuid(), duty: z.enum(["IDENTITY", "ACCESS", "REVIEW"]),
   platform: z.boolean(), operatorId: z.uuid(),
 });
+const credentialsRequest = z.strictObject({
+  tenantId: z.uuid(), applicationId: z.uuid(), operatorId: z.uuid(),
+  email: z.email().max(320).toLowerCase(), password: z.string().min(15).max(256),
+});
+
+export async function setOperatorCredentials(owner: PrismaClient, input: z.infer<typeof credentialsRequest>) {
+  const { tenantId, applicationId, operatorId, email, password } = credentialsRequest.parse(input);
+  const passwordHash = await hashPassword(password);
+  await owner.$transaction(async tx => {
+    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${tenantId}, 0))`;
+    await tx.$queryRaw`SELECT set_config('authlab.tenant', ${tenantId}, true), set_config('authlab.application', ${applicationId}, true)`;
+    await tx.application.findFirstOrThrow({ where: { id: applicationId, tenantId, platform: true, disabledAt: null } });
+    await tx.$queryRaw`SELECT set_config('authlab.application', '', true)`;
+    const user = await tx.user.findFirst({
+      where: { id: operatorId, tenantId, operatorDuty: { not: null }, disabledAt: null,
+        tenantMembership: { is: { suspendedAt: null } } },
+      select: { id: true },
+    });
+    if (!user) throw new Error("Invalid operator");
+    await tx.credential.updateMany({ where: { tenantId, userId: user.id, revokedAt: null },
+      data: { revokedAt: new Date() } });
+    await tx.credential.create({ data: { tenantId, userId: user.id, passwordHash } });
+    await tx.user.update({ where: { id: user.id }, data: { email, sessionVersion: { increment: 1 } } });
+    await tx.$queryRaw`SELECT set_config('authlab.application', ${applicationId}, true)`;
+    await tx.auditLog.create({ data: { tenantId, applicationId, action: "setOperatorCredentials",
+      targetId: user.id, outcome: "success" } });
+  });
+}
 
 // Operator-only provisioning. Never convert an ordinary user or reuse a custom role.
 export function issueOperatorSession(owner: PrismaClient, input: z.infer<typeof request>) {
@@ -56,11 +85,20 @@ export function issueOperatorSession(owner: PrismaClient, input: z.infer<typeof 
 
 async function main() {
   const connectionString = process.env.AUTHLAB_OPERATOR_URL;
-  if (!connectionString || process.stdout.isTTY) throw new Error("Use a dedicated operator URL and pipe stdout to a secret consumer");
-  const [tenantId, applicationId, duty, operatorId, kind] = process.argv.slice(2);
-  if (!["platform", "application"].includes(kind)) throw new Error("Scope kind required");
+  if (!connectionString) throw new Error("Use a dedicated operator URL");
+  const args = process.argv.slice(2);
   const owner = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
   try {
+    if (args[0] === "credentials") {
+      if (process.stdin.isTTY || args.length !== 4) throw new Error("Pipe credential input");
+      const [email, password] = z.tuple([z.string(), z.string()]).parse(JSON.parse(readFileSync(0, "utf8")));
+      await setOperatorCredentials(owner, { tenantId: args[1], applicationId: args[2], operatorId: args[3],
+        email, password });
+      return;
+    }
+    if (process.stdout.isTTY) throw new Error("Pipe stdout to a secret consumer");
+    const [tenantId, applicationId, duty, operatorId, kind] = args;
+    if (!["platform", "application"].includes(kind)) throw new Error("Scope kind required");
     const result = await issueOperatorSession(owner, {
       tenantId, applicationId, duty: duty as OperatorDuty, operatorId, platform: kind === "platform",
     });
