@@ -78,6 +78,13 @@ includes 36 protected operations. Run `npm run openapi` to refresh it.
 The database integration suite exercises tenant and application isolation,
 session ownership, role escalation and policy denial using real HTTP requests.
 
+The console's Site health page shows public API and database connectivity
+checks and browser error categories observed during the current page session.
+It does not collect error messages or user details. Database migration status
+is not checked by the readiness probe; use `npm run db:status` with a separate
+migration connection. Persistent, protected user error history is not yet
+available.
+
 New administrator-set passwords use Argon2id; existing scrypt hashes are
 preserved. The experimental tenant issuer supports ordinary-user login,
 authorization code with PKCE, ID tokens and rotating refresh tokens, with

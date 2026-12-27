@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Component, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   Activity, AppWindow, ArrowDownUp, ArrowRight, BookOpen, Boxes, Braces, Check,
   ChevronLeft, ChevronRight, CircleHelp, ClipboardList, Database,
@@ -30,6 +30,7 @@ const sections: Section[] = [
   { id: "saml", label: "SAML", group: "AUTHENTICATION", icon: Network, description: "Manage enterprise federation.", availability: "SAML identity-provider flows and configuration are not implemented." },
   { id: "sessions", label: "Sessions", group: "AUTHENTICATION", icon: Activity, description: "Review and revoke active sessions.", availability: "The administrative API can list and revoke sessions in an authorized application. Console access requires secure sign-in." },
   { id: "mfa", label: "Multi-factor auth", group: "AUTHENTICATION", icon: Fingerprint, description: "Add another layer of account protection.", availability: "MFA, recovery codes, and passkeys are not implemented." },
+  { id: "health", label: "Site health", group: "MONITORING", icon: Activity, description: "Check service status and browser errors.", availability: "" },
   { id: "audit", label: "Audit logs", group: "MONITORING", icon: ClipboardList, description: "Review administrative activity.", availability: "Audit records are stored by the backend, but an audit log API and console are not yet available." },
   { id: "security", label: "Security events", group: "MONITORING", icon: ShieldAlert, description: "Investigate security-relevant activity.", availability: "Security event storage exists, but an event API and console are not yet available." },
   { id: "playground", label: "API playground", group: "DEVELOPER", icon: Braces, description: "Explore authenticated API requests.", availability: "The interactive API playground requires secure console authentication, which is not yet implemented." },
@@ -57,6 +58,25 @@ function StatusDot({ state }: { state: ProbeState }) {
   return <span aria-hidden="true" className={`status-dot ${state}`} />;
 }
 
+type BrowserIssue = { kind: "browser" | "promise" | "render"; time: string };
+
+class PageBoundary extends Component<{
+  children: ReactNode; onError: () => void;
+}, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch() { this.props.onError(); }
+
+  render() {
+    if (this.state.failed) return <section className="panel" role="alert">
+      <h2>This page could not be displayed</h2>
+      <p>Open Site health for more information or reload the page.</p>
+    </section>;
+    return this.props.children;
+  }
+}
+
 function App() {
   const [active, setActive] = useState("overview");
   const [theme, setTheme] = useState<"light" | "dark">("light");
@@ -65,7 +85,23 @@ function App() {
   const [health, setHealth] = useState<ProbeState>("checking");
   const [ready, setReady] = useState<ProbeState>("checking");
   const [configError, setConfigError] = useState("");
+  const [browserIssues, setBrowserIssues] = useState<BrowserIssue[]>([]);
   const current = sections.find(section => section.id === active) ?? sections[0];
+
+  function recordBrowserIssue(kind: BrowserIssue["kind"]) {
+    setBrowserIssues(issues => [...issues, { kind, time: new Date().toISOString() }].slice(-20));
+  }
+
+  useEffect(() => {
+    const onError = () => recordBrowserIssue("browser");
+    const onRejection = () => recordBrowserIssue("promise");
+    window.addEventListener("error", onError, true);
+    window.addEventListener("unhandledrejection", onRejection);
+    return () => {
+      window.removeEventListener("error", onError, true);
+      window.removeEventListener("unhandledrejection", onRejection);
+    };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -148,16 +184,74 @@ function App() {
               <h1>{current.label}</h1>
               <p>{current.description}</p>
             </div>
-            {active === "overview" && <button className="button secondary" onClick={() => setRevision(value => value + 1)}><RefreshCw size={15} /> Refresh status</button>}
+            {(active === "overview" || active === "health") && <button className="button secondary" onClick={() => setRevision(value => value + 1)}><RefreshCw size={15} /> Refresh status</button>}
           </div>
-          {active === "overview"
-            ? <Overview health={health} ready={ready} configError={configError} navigate={navigate} />
-            : active === "docs" ? <Documentation /> : <Unavailable section={current} navigate={navigate} />}
+          {browserIssues.length > 0 && active !== "health" && <div className="browser-alert" role="status">
+            A browser error was detected. <button onClick={() => navigate("health")}>View Site health</button>
+          </div>}
+          <PageBoundary key={active} onError={() => recordBrowserIssue("render")}>
+            {active === "overview"
+              ? <Overview health={health} ready={ready} configError={configError} navigate={navigate} />
+              : active === "health"
+                ? <SiteHealth health={health} ready={ready} configError={configError}
+                    issues={browserIssues} clearIssues={() => setBrowserIssues([])} />
+                : active === "docs" ? <Documentation /> : <Unavailable section={current} navigate={navigate} />}
+          </PageBoundary>
           <footer className="footer"><span><span className="footer-mark">◆</span> AUTHLAB <span className="footer-divider">/</span> IDENTITY, CLEARLY.</span><span>FOUNDATION RELEASE <span className="footer-divider">·</span> NO DEMO DATA</span></footer>
         </div>
       </main>
     </div>
   );
+}
+
+function SiteHealth({ health, ready, configError, issues, clearIssues }: {
+  health: ProbeState; ready: ProbeState; configError: string;
+  issues: BrowserIssue[]; clearIssues: () => void;
+}) {
+  const checks = [
+    { name: "API service", state: probeLabel(health, "Operational"),
+      detail: health === "checking" ? "Waiting for the liveness response."
+        : health === "available" ? "The public liveness endpoint responded."
+          : "Check the API service, network and configured API origin." },
+    { name: "Database connection", state: probeLabel(ready, "Ready"),
+      detail: ready === "checking" ? "Waiting for the readiness response."
+        : ready === "available" ? "The API connected to PostgreSQL."
+          : "Check the API database configuration and connection." },
+    { name: "Frontend API configuration", state: configError ? "Invalid" : "Valid format",
+      detail: configError || "The API origin format is valid. Connectivity is checked separately." },
+    { name: "Database migrations", state: "Not checked",
+      detail: "Readiness does not verify migrations. Run npm run db:status with a separate migration connection." },
+    { name: "Console sign-in", state: "Not available",
+      detail: "Operator sign-in is not implemented. Protected dashboard features remain unavailable." },
+  ];
+  return <div className="health-sections">
+    <section className="panel" aria-labelledby="health-checks-heading">
+      <div className="panel-head"><div><p className="mini-label">LIVE DIAGNOSTICS</p>
+        <h2 id="health-checks-heading">System checks</h2></div></div>
+      <p className="panel-intro">These checks are limited; a ready database does not guarantee that the application is fully configured.</p>
+      <ul className="health-list" aria-live="polite">
+        {checks.map(check => <li key={check.name}>
+          <div><strong>{check.name}</strong><p>{check.detail}</p></div><span>{check.state}</span>
+        </li>)}
+      </ul>
+    </section>
+    <section className="panel" aria-labelledby="browser-issues-heading">
+      <div className="panel-head"><div><p className="mini-label">THIS PAGE SESSION</p>
+        <h2 id="browser-issues-heading">Browser errors</h2></div>
+        {issues.length > 0 && <button className="button secondary" onClick={clearIssues}>Clear errors</button>}
+      </div>
+      <p className="panel-intro">Only error categories and times are kept in this page's memory, up to 20 entries. No messages, URLs, credentials or user details are collected.</p>
+      {issues.length === 0 ? <p className="health-empty">No browser errors recorded since the page loaded or the list was cleared.</p>
+        : <ul className="health-list" aria-live="polite">
+          {issues.map((issue, index) => <li key={`${issue.time}-${index}`}>
+            <strong>{issue.kind === "render" ? "Page rendering error"
+              : issue.kind === "promise" ? "Unhandled browser request or task" : "Browser or resource error"}</strong>
+            <time dateTime={issue.time}>{new Date(issue.time).toLocaleTimeString()}</time>
+          </li>)}
+        </ul>}
+      <p className="docs-note">Errors before this page loaded and errors handled by the application may not appear. Protected persistent user error history is not available until secure sign-in is implemented.</p>
+    </section>
+  </div>;
 }
 
 function Overview({ health, ready, configError, navigate }: {

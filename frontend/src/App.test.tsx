@@ -5,6 +5,7 @@ import { apiOrigin, checkProbe } from "./api";
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -49,6 +50,48 @@ describe("console", () => {
     expect(within(screen.getByRole("table")).getByText("/simulate")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Filter by duty"), { target: { value: "ACCESS" } });
     expect(screen.getByText("No operations match your search.")).toBeInTheDocument();
+  });
+
+  it("reports actual probe results and makes unchecked or unavailable features explicit", async () => {
+    mockProbes(false);
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Site health" }));
+    expect(await screen.findByText("Operational")).toBeInTheDocument();
+    expect(await screen.findByText("Unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Not checked")).toBeInTheDocument();
+    expect(screen.getByText(/readiness does not verify migrations/i)).toBeInTheDocument();
+    expect(screen.getByText(/protected persistent user error history is not available/i)).toBeInTheDocument();
+    expect(screen.getByText(/no browser errors recorded/i)).toBeInTheDocument();
+  });
+
+  it("records and clears browser error categories without exposing error details", () => {
+    mockProbes();
+    render(<App />);
+    fireEvent(window, new ErrorEvent("error", { message: "private synthetic error" }));
+    fireEvent(window, new Event("unhandledrejection"));
+    expect(screen.getByRole("status")).toHaveTextContent("A browser error was detected");
+    fireEvent.click(screen.getByRole("button", { name: "View Site health" }));
+    expect(screen.getByText("Browser or resource error")).toBeInTheDocument();
+    expect(screen.getByText("Unhandled browser request or task")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("private synthetic error");
+    fireEvent.click(screen.getByRole("button", { name: "Clear errors" }));
+    expect(screen.getByText(/no browser errors recorded/i)).toBeInTheDocument();
+  });
+
+  it("recovers navigation after a page rendering error", () => {
+    mockProbes();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    render(<App />);
+    fireEvent(window, new Event("error"));
+    const time = vi.spyOn(Date.prototype, "toLocaleTimeString").mockImplementation(() => {
+      throw new Error("synthetic rendering failure");
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Site health" }));
+    expect(screen.getByText("This page could not be displayed")).toBeInTheDocument();
+    time.mockRestore();
+    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+    fireEvent.click(screen.getByRole("button", { name: "View Site health" }));
+    expect(screen.getByText("Page rendering error")).toBeInTheDocument();
   });
 });
 
