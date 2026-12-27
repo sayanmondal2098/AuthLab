@@ -20,6 +20,15 @@ export async function verify({ fixtures, owner, runtime }) {
   assert.ok(tables.every(t => t.relrowsecurity && t.relforcerowsecurity));
   assert.equal(await owner.user.count(), 2);
   assert.equal(await owner.role.count(), 4);
+  const firstUser = await owner.user.findUniqueOrThrow({ where: { id: a.userId } });
+  const secondUser = await owner.user.findUniqueOrThrow({ where: { id: otherTenant.userId } });
+  assert.equal(firstUser.email, secondUser.email);
+  assert.notEqual(firstUser.id, secondUser.id);
+  assert.notEqual(firstUser.tenantId, secondUser.tenantId);
+  const isolated = await owner.tenant.create({ data: { slug: "issuer-" + randomUUID(), name: "Synthetic" } });
+  await assert.rejects(owner.tenant.update({ where: { id: isolated.id }, data: { id: randomUUID() } }),
+    /tenant issuer identifier is immutable/i);
+  await owner.tenant.delete({ where: { id: isolated.id } });
   assert.equal(await runtime.user.count(), 0);
   await assert.rejects(withScope(owner, scope, async () => {}), /Unsafe database role/);
   assert.throws(() => withScope(runtime, { tenantId: "" }, async () => {}), /Invalid database scope/);
