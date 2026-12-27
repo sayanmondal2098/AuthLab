@@ -7,8 +7,8 @@ applications and cybersecurity research.
 PostgreSQL. The [administrative API](docs/ADMIN.md) uses scoped operator
 sessions, role grants and attribute policies. The console displays public
 health probes and an API reference; its management controls are not yet
-implemented. Interactive sign-in, OAuth/OIDC and SAML flows are pending. Do
-not use this build to protect real services.
+implemented. An experimental tenant OIDC subset exists, but operator
+sign-in and SAML are pending. Do not use this build to protect real services.
 
 ## Run the full stack
 
@@ -79,14 +79,16 @@ The database integration suite exercises tenant and application isolation,
 session ownership, role escalation and policy denial using real HTTP requests.
 
 New administrator-set passwords use Argon2id; existing scrypt hashes are
-preserved. `ISSUER_BASE_URL` optionally validates a canonical HTTPS base for
-a future per-tenant issuer. Tenant issuer construction and access-token
-validation helpers do not enable any endpoints.
+preserved. The experimental tenant issuer supports ordinary-user login,
+authorization code with PKCE, ID tokens and rotating refresh tokens, with
+per-account login rate limiting. See the [architecture](docs/ARCHITECTURE.md)
+for its configuration boundaries and test limitations.
 
-Interactive login, self-service password reset, lockout and rate limiting,
-MFA, recovery codes, passkeys, OAuth/OIDC and SAML identity-provider flows are
-not implemented or conformance-tested. The existing administrative session
-revocation does not provide an interactive session-management interface.
+Interactive operator login, self-service password reset, MFA, recovery codes,
+passkeys, client credentials and SAML identity-provider flows are not
+implemented. The OIDC subset has not been formally conformance-tested.
+Administrative session revocation does not provide an interactive
+session-management interface.
 
 ## Database
 

@@ -1,4 +1,4 @@
-import { createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes } from "node:crypto";
+import { createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign, verify } from "node:crypto";
 import { calculateJwkThumbprint, type JWK } from "jose";
 import { z } from "zod";
 
@@ -33,7 +33,12 @@ export function jwks(keys: Ring) {
 
 export async function readRing(value: string, tenantId: string) {
   const keys = ring.parse(JSON.parse(value));
-  if (keys.tenantId !== tenantId || keys.encryption === keys.cookie) throw new Error("Invalid tenant secrets");
+  const encryption = Buffer.from(keys.encryption, "base64url");
+  const cookie = Buffer.from(keys.cookie, "base64url");
+  if (keys.tenantId !== tenantId || encryption.toString("base64url") !== keys.encryption ||
+      cookie.toString("base64url") !== keys.cookie || encryption.equals(cookie)) {
+    throw new Error("Invalid tenant secrets");
+  }
   const ids = new Set<string>();
   for (const key of jwks(keys).keys) {
     const parsed = createPublicKey({ key, format: "jwk" });
@@ -41,7 +46,15 @@ export async function readRing(value: string, tenantId: string) {
       key.kid !== await calculateJwkThumbprint(key)) throw new Error("Invalid signing key");
     ids.add(key.kid);
   }
-  for (const key of [keys.active, keys.staged]) if (key) createPrivateKey({ key, format: "jwk" });
+  for (const key of [keys.active, keys.staged]) {
+    if (!key) continue;
+    const privateKey = createPrivateKey({ key, format: "jwk" });
+    const publicKey = createPublicKey({ key, format: "jwk" });
+    const challenge = Buffer.from("AuthLab signing key validation", "utf8");
+    if (!verify("sha256", challenge, publicKey, sign("sha256", challenge, privateKey))) {
+      throw new Error("Invalid signing key");
+    }
+  }
   return keys;
 }
 

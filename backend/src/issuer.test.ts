@@ -1,5 +1,7 @@
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { readRing, rotate } from "./oidc/keys.js";
 import { tenantIssuer, verifyTenantAccessToken } from "./platform/issuer.js";
 import { DisabledEmailProvider, LocalEnvironmentSecretProvider } from "./platform/providers.js";
 
@@ -53,6 +55,25 @@ describe("optional infrastructure providers", () => {
     await expect(secrets.get("local:MISSING")).rejects.toThrow("Secret unavailable");
     await expect(secrets.get("vault:SYNTHETIC")).rejects.toThrow("Secret unavailable");
     expect(() => new LocalEnvironmentSecretProvider("production", {})).toThrow();
+  });
+
+  describe("issuer key configuration", () => {
+    it("rejects mismatched signing key components and noncanonical secret material", async () => {
+      const ring = await rotate("init", tenantA);
+      await expect(readRing(JSON.stringify(ring), tenantA)).resolves.toMatchObject({ tenantId: tenantA });
+
+      const other = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ format: "jwk" });
+      const invalid = { ...ring, active: { ...ring.active, d: other.d, p: other.p, q: other.q,
+        dp: other.dp, dq: other.dq, qi: other.qi } };
+      await expect(readRing(JSON.stringify(invalid), tenantA)).rejects.toThrow();
+
+      const final = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+      const last = final.indexOf(ring.cookie.at(-1)!);
+      const alias = ring.cookie.slice(0, -1) + final[last + 1];
+      expect(Buffer.from(alias, "base64url")).toEqual(Buffer.from(ring.cookie, "base64url"));
+      await expect(readRing(JSON.stringify({ ...ring, cookie: alias }), tenantA))
+        .rejects.toThrow("Invalid tenant secrets");
+    }, 15000);
   });
 
   it("fails closed when email delivery is not configured", async () => {

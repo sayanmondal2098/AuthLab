@@ -71,7 +71,7 @@ records. The resource guard uses the same permission engine as simulation.
 
 ## Tenant issuer boundary
 
-The planned issuer for each tenant is
+The issuer for each configured tenant is
 `ISSUER_BASE_URL/tenants/<tenant-id>`, where the canonical HTTPS base is
 operator-configured and the tenant ID is the PostgreSQL UUID. A database
 trigger prevents changing that ID. Changing the base URL changes every
@@ -89,19 +89,30 @@ untrusted token claims and must perform tenant-scoped membership and
 authorization checks. Platform administration must remain separate from
 tenant administration.
 
-The [provider interfaces](../backend/src/platform/providers.ts) define email
-delivery and secret lookup boundaries. The local environment secret provider
-is for development and tests only and rejects production; the disabled email
-provider fails explicitly. No SMTP or Google Cloud Secret Manager integration
-is provided. Email verification and self-service password recovery remain
-disabled. Administrator-managed provisioning and password reset use the
-existing scoped administrative API.
+The [OIDC issuer](../backend/src/oidc/provider.ts) uses `oidc-provider` and
+tenant-scoped PostgreSQL state. Configured tenants expose discovery and JWKS,
+authorization code with PKCE, ID tokens, refresh rotation and revocation.
+It supports public clients and ordinary users only; interactive operator
+sign-in is not implemented. Client credentials, administrator-approved client
+registration, MFA and SAML remain incomplete. This subset has not been
+formally conformance-tested and must not be used to protect real services.
 
-No OAuth/OIDC issuer, discovery document, JWKS endpoint, signing key
-provisioning or rotation, token issuance, or protocol conformance testing is
-implemented yet. No protocol endpoint should be enabled until an appropriate
-maintained issuer library, persistent tenant-scoped state, independently
-managed signing keys and hosted secret provider are integrated. Hosted
-deployments must fail closed if required secrets are unavailable. Use the
-[scoped transaction API](DATABASE.md) for identity operations and persist
-shared security state in PostgreSQL.
+Each tenant has a separately configured key ring. Startup validates key
+ownership, public and private signing-key consistency, and secret encoding;
+rotation publishes a staged key before activation and retains the previous
+public key during the overlap. Secret references use the local environment
+provider in development or pinned Google Cloud Secret Manager versions in
+production. Missing or invalid configured secrets fail startup. Cloud access
+has not been integration-tested.
+
+The [provider interfaces](../backend/src/platform/providers.ts) also define
+email delivery. The disabled email provider fails explicitly; SMTP, email
+verification and self-service password recovery are not implemented.
+Administrator-managed provisioning and password reset use the existing
+scoped administrative API.
+
+The database-backed [OIDC tests](../tests/oidc.mjs) exercise synthetic login,
+PKCE, token boundaries, refresh replay and signing-key overlap. They require
+an isolated PostgreSQL test environment; unit tests do not replace them.
+Use the [scoped transaction API](DATABASE.md) for identity operations and
+persist shared security state in PostgreSQL.
