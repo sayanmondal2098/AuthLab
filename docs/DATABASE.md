@@ -84,8 +84,10 @@ expose raw constraint errors. The public probes do not use identity tables.
 ## Secret material
 
 Use [hashPassword](../backend/src/platform/secrets.ts) for password changes.
-It uses Node scrypt with a fresh 16-byte salt, N = 131072, r = 8, p = 1 and a
-64-byte result. The administrative reset limits concurrent hashes to one per process. See the
+It uses Argon2id with a fresh 16-byte salt, 64 MiB memory, three iterations,
+one lane and a 32-byte result. Existing scrypt hashes remain stored unchanged;
+there is currently no interactive login or automatic migration of those hashes.
+The administrative reset limits concurrent hashes to one per process. See the
 [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
 Only one active password hash is allowed per user. Revoke the old credential
 and insert its replacement atomically. The format check cannot establish that

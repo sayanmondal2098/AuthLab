@@ -103,7 +103,7 @@ ordering return 409. Only send a request body where OpenAPI specifies one.
 
 Create a user with an email and optional profile. Creation adds a tenant
 membership. PATCH accepts email and/or active. A password reset accepts
-a password of 15 to 256 characters, replaces the active scrypt credential
+a password of 15 to 256 characters, replaces the active credential with an Argon2id hash
 and increments the user's session version. Email updates and deactivation
 also advance that version across applications. Reactivation never restores
 old sessions. Password resets run one hash per process at a time. Under

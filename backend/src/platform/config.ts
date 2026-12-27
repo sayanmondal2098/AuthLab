@@ -7,6 +7,17 @@ const schema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3001),
   HOST: z.enum(["127.0.0.1", "0.0.0.0"]).optional(),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+  ISSUER_BASE_URL: z.string().refine(value => {
+    try {
+      const url = new URL(value);
+      return url.protocol === "https:" && !!url.hostname && !url.username && !url.password &&
+        !url.search && !url.hash &&
+        /^\/(?:[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*)?$/.test(url.pathname) &&
+        url.href === value + (url.pathname === "/" ? "/" : "");
+    } catch {
+      return false;
+    }
+  }).optional(),
   DATABASE_URL: z.string().url().refine(value => {
     try {
       const url = new URL(value);

@@ -76,6 +76,13 @@ export async function verify({ fixtures, owner, runtime }) {
   assert.equal(await runtime.role.count(), 0);
   const passwordHash = await hashPassword(randomUUID());
   await denied(identity(tx => tx.credential.create({ data: { tenantId, userId: a.userId, passwordHash: "invalid" } })));
+  await denied(identity(tx => tx.credential.create({ data: {
+    tenantId, userId: a.userId, passwordHash: "$argon2id$v=19$m=1,t=1,p=1$bad$bad",
+  } })));
+  const legacyHash = "$scrypt$ln=17,r=8,p=1$" + "0".repeat(32) + "$" + "0".repeat(128);
+  await identity(tx => tx.credential.create({ data: {
+    tenantId, userId: a.userId, passwordHash: legacyHash, revokedAt: new Date(),
+  } }));
   await identity(tx => tx.credential.create({ data: { tenantId, userId: a.userId, passwordHash } }));
   assert.equal(await run(tx => tx.credential.count()), 0);
   const { digest } = issueOpaqueSecret();

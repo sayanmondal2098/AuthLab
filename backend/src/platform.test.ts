@@ -1,9 +1,11 @@
 import pino from "pino";
 import request from "supertest";
+import { verify } from "argon2";
 import { describe, expect, it, vi } from "vitest";
 import { createApp } from "./app.js";
 import { readConfig } from "./platform/config.js";
 import { createDatabase } from "./platform/database.js";
+import { hashPassword } from "./platform/secrets.js";
 
 describe("runtime configuration", () => {
   it("keeps development local and unconfigured by default", () => {
@@ -26,6 +28,30 @@ describe("runtime configuration", () => {
     expect(readConfig({ DATABASE_URL, NODE_ENV: "production", PORT: "8080" }))
       .toMatchObject({ HOST: "0.0.0.0", PORT: 8080 });
     expect(() => readConfig({ DATABASE_URL, LOCAL_DB_PASSWORD: "x" })).toThrow(/Ambiguous/);
+  });
+
+  it("accepts only canonical HTTPS issuer bases without credentials, query, or fragment", () => {
+    expect(readConfig({ ISSUER_BASE_URL: "https://id.example.invalid/auth" }).ISSUER_BASE_URL)
+      .toBe("https://id.example.invalid/auth");
+    for (const ISSUER_BASE_URL of [
+      "http://id.example.invalid", "https://id.example.invalid/", "https://ID.example.invalid",
+      "https://id.example.invalid:443", "https://user@id.example.invalid",
+      "https://id.example.invalid/auth?x=1", "https://id.example.invalid/auth#fragment",
+      "https://id.example.invalid/auth/../other", "https://id.example.invalid/%2f",
+    ]) expect(() => readConfig({ ISSUER_BASE_URL })).toThrow(/Invalid configuration: ISSUER_BASE_URL/);
+  });
+});
+
+describe("password storage", () => {
+  it("uses salted Argon2id hashes that verify only the correct password", async () => {
+    const password = "synthetic password for testing";
+    const first = await hashPassword(password);
+    const second = await hashPassword(password);
+    expect(first).toMatch(/^\$argon2id\$v=19\$m=65536,t=3,p=1\$/);
+    expect(first).not.toBe(second);
+    expect(await verify(first, password)).toBe(true);
+    expect(await verify(first, "different synthetic password")).toBe(false);
+    await expect(hashPassword("")).rejects.toThrow("Password required");
   });
 });
 
