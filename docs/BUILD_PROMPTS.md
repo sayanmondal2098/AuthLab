@@ -4,7 +4,7 @@ Use one increment per reviewable pull request. Preserve the zero-spend
 constraint; do not deploy, connect external services, use real credentials,
 or change permissions or billing without explicit approval. Use local or
 ephemeral test dependencies and never commit secrets. Update documentation and
-run focused tests for each increment. None of these features exists yet.
+run focused tests for each increment. The foundation includes CI and database connectivity. IAM and deployment remain pending.
 
 ## 1. Data model and tenant isolation
 
@@ -71,7 +71,7 @@ never log or commit MFA secrets.
 
 ## 7. Deployment
 
-**Prompt:** Propose a zero-spend deployment and CI configuration only after
+**Prompt:** Propose a zero-spend deployment and extend the existing CI configuration only after
 the preceding features are reviewed. Verify current provider limits and costs,
 document secret handling, HTTPS, migrations, backups, monitoring and rollback;
 do not deploy or provision services without explicit approval.

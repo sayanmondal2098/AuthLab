@@ -1,0 +1,68 @@
+# AuthLab architecture
+
+Owner: Sayan Mondal
+
+## Runtime boundaries
+
+The application has one Node.js process per API instance. Express middleware
+assigns a request ID, emits structured completion logs and handles failures.
+The platform modules validate configuration and own the database adapter.
+Add domain modules inside `backend/src` as the IAM features arrive. Keep
+authorization and persistence behind server-side interfaces. A browser,
+SDK or request parameter cannot establish tenant membership.
+
+```text
+Browser -> Vite (development) or nginx (Compose)
+              /api/* -> Express -> Prisma -> PostgreSQL
+```
+
+The current React page is static. The proxy is available for probes and
+future UI calls. Compose runs a compiled frontend and API plus PostgreSQL 17.
+Its database volume belongs to local development. No state lives on the API
+filesystem.
+
+| Directory | Responsibility |
+| --- | --- |
+| frontend | React, Vite and Tailwind UI |
+| backend | Express application, runtime lifecycle, platform modules and unit tests |
+| database | PostgreSQL schema and future migrations |
+| packages | Shared OpenAPI 3.1 specification |
+| sdk, examples | TypeScript probe client and runnable usage |
+| tests | Black-box HTTP checks against local services |
+| infra | Compose helper and nginx development proxy |
+| .github/workflows | Read-only GitHub Actions validation |
+
+## Availability and scaling
+
+Liveness never queries PostgreSQL. Readiness executes a fixed SELECT 1
+through the same adapter used by the API. A failed check returns 503 without
+database error details. It cannot prove that migrations or permissions are
+correct. Avoid continuous external polling of a sleeping database.
+
+For Cloud Run, build the default Dockerfile target with
+`docker build --target api -t authlab-api .`. The image runs as a non-root
+user, listens on all interfaces in production and accepts the injected PORT.
+Use minimum instances zero and inject a pooled Neon DATABASE_URL at runtime
+through a secret store. No background workers, startup migrations, scheduled
+keepalives or filesystem sessions are required. Connections open on demand.
+Budget up to three connections per instance and cap instance count against
+the available database budget. Allow for cold starts and database wake-up.
+On SIGTERM the server stops accepting requests and disconnects Prisma after
+draining, with an eight-second exit deadline.
+
+Use the static contents of `frontend/dist` for GitHub Pages. Relative asset
+paths support a repository subdirectory. Pages cannot supply the local
+proxy. Before adding browser API calls, configure the public HTTPS API origin
+and review CORS, cookies and CSRF for the actual origins. Never embed a
+secret in a frontend build. No publishing workflow is enabled.
+
+## Future identity boundaries
+
+Add tenant-scoped data access and isolation tests before handling identities.
+Design server-side sessions, revocation and least-privilege authorization
+before administration features. Persist shared security state in PostgreSQL.
+Select maintained protocol libraries according to role, for example
+`openid-client` for relying-party flows, `oidc-provider` for an issuer and
+`@node-saml/node-saml` for SAML service-provider flows. These are candidates
+only. No protocol dependency, provider registration or signing material is
+needed to run this foundation.

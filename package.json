@@ -6,16 +6,30 @@
     "node": "^22.13.0 || ^24.0.0 || >=26.0.0"
   },
   "workspaces": [
-    "apps/api",
-    "apps/web"
+    "backend",
+    "frontend"
   ],
   "scripts": {
     "dev": "concurrently -k -n api,web -c blue,magenta \"npm run dev -w @authlab/api\" \"npm run dev -w @authlab/web\"",
-    "build": "npm run build --workspaces",
-    "test": "npm run test --workspaces"
+    "build": "tsc --noEmit && npm run build --workspaces",
+    "test": "npm run test --workspaces",
+    "generate": "prisma generate --schema database/schema.prisma",
+    "postinstall": "npm run generate",
+    "start": "node backend/dist/server.js",
+    "compose": "node infra/compose.mjs",
+    "test:integration": "node --test tests/integration.mjs",
+    "probe": "tsx examples/check.ts"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",
-    "typescript": "^5.9.3"
-  }
+    "prisma": "^7.10.1",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "yaml": "^2.9.1"
+  },
+  "overrides": {
+    "effect": "^3.22.6",
+    "mysql2": "^3.24.7"
+  },
+  "type": "module"
 }

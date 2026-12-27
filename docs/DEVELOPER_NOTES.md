@@ -1,25 +1,42 @@
 # Developer notes
 
-## Planned service secrets
+## Environment
 
-The current scaffold does not use Google services or Neon PostgreSQL, requires no secrets, and does not load the root `.env` file.
+Development reads process variables and the optional ignored
+`backend/.env.local`. Existing process values take precedence. The compiled
+server reads process variables only. Keep the root `.env` private and
+separate from all development and test commands. Never source production
+settings to run a test.
 
-Future Google service integration will require service-specific configuration and may require credentials or secrets. The exact values and variable names depend on the Google service selected; document them when the integration is implemented. For example, Google OAuth would need a client ID and client secret.
+| Setting | Accepted values and behavior |
+| --- | --- |
+| NODE_ENV | development (default), test, production |
+| HOST | 127.0.0.1 by default, 0.0.0.0 in production or Compose |
+| PORT | Integer 1 through 65535, default 3001, API image default 8080 |
+| LOG_LEVEL | debug, info (default), warn, error |
+| DATABASE_URL | PostgreSQL URL with host and database name, required in production |
+| LOCAL_DB_PASSWORD | Compose only, mutually exclusive with DATABASE_URL |
 
-Future Neon PostgreSQL integration will require a database connection string containing credentials (for example, `DATABASE_URL`). This is planned and is not wired up yet.
+The development proxy expects port 3001. Use the default for integration
+tests. The Compose wrapper supplies its own environment file. Avoid printing
+resolved Compose configuration because it includes the generated password.
+The development database user is for isolated local work only. For a future
+Neon deployment use verified TLS, a least-privilege runtime role and separate
+migration credentials. Do not use production credentials for development.
 
-## Handling and implementation
+## Verification and limitations
 
-Keep real credentials server-side. Never put them in Git, documentation, `.env.example`, client-side code, logs, or `VITE_` variables.
-
-Once environment loading is implemented, keep local values in the ignored `.env` file and use the deployment platform's secret environment settings for deployed environments. Add only empty placeholders to `.env.example` and document the actual variable names when implemented.
-
-Use separate credentials for environments and least-privilege access. Do not connect real services, enable billing, or deploy without explicit approval; preserve the project's zero-spend constraint.
-
-## Neon PostgreSQL
-
-Checked in Neon on 2026-12-27 UTC. Project: `AuthLab` (`dry-grass-69027111`), Free plan, AWS Asia Pacific 1 (Singapore).
-
-Default branch: `production`. Database: `neondb`; owner: `neondb_owner`. Neon showed one primary compute at 0.25–2 CU, suspended when checked. Project defaults show scale to zero after 5 minutes and a 6-hour history window.
-
-When PostgreSQL integration is implemented, use Neon's Connect dialog to obtain the connection string. It contains a database password: keep it in the ignored local `.env` or a deployment secret store, never in committed files. The planned `DATABASE_URL` is not loaded or used by the current scaffold; a pooled production URL is stored in the ignored local `.env`, but no live connection is configured.
+- CI installs the lockfile, runs tests and builds, then starts Compose to
+  exercise the page and both probes. It removes only the runner's test volume.
+- The schema has no IAM tables or migrations. Connectivity is checked on
+  demand. The connection and query timeouts are four seconds each. A slow
+  database wake-up can yield a temporary 503. Retry after the database wakes.
+- Logs include generated request IDs, route templates, response status and
+  duration. Avoid logging raw paths, bodies, headers, config or driver errors.
+  Operational logs do not constitute an audit trail.
+- The root npm overrides keep Prisma tooling on patched effect and mysql2
+  versions. Revisit them when updating Prisma and rerun npm audit.
+- Hosting, backups, restore tests, TLS termination, identity protocols and
+  independent security review are outstanding. Verify current provider costs
+  and limits before proposing a deployment. Obtain approval before connecting
+  external services, changing billing or deploying.

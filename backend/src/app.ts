@@ -1,0 +1,52 @@
+import { randomUUID } from "node:crypto";
+import express, { type ErrorRequestHandler } from "express";
+import type { Logger } from "pino";
+import type { Database } from "./platform/database.js";
+
+export function createApp(database?: Database, log?: Logger) {
+  const app = express();
+  app.disable("x-powered-by");
+  app.use((req, res, next) => {
+    const requestId = randomUUID();
+    const started = performance.now();
+    res.locals.requestId = requestId;
+    res.set({ "X-Request-Id": requestId, "Cache-Control": "no-store" });
+    res.on("finish", () => {
+      log?.info({
+        requestId, method: req.method, route: req.route?.path ?? "unknown",
+        status: res.statusCode, durationMs: Math.round(performance.now() - started),
+      }, "request");
+    });
+    next();
+  });
+
+  app.get("/api/health", (_req, res) => {
+    res.json({ status: "ok" });
+  });
+
+  app.get("/api/ready", async (_req, res) => {
+    if (database) {
+      try {
+        await database.check();
+        res.json({ status: "ready" });
+        return;
+      } catch {
+        log?.warn({ requestId: res.locals.requestId }, "database check failed");
+      }
+    }
+    res.status(503).json({ status: "unavailable" });
+  });
+
+  app.use((_req, res) => {
+    res.status(404).json({ error: "not_found", requestId: res.locals.requestId });
+  });
+  const handleError: ErrorRequestHandler = (_error, _req, res, _next) => {
+    log?.error({ requestId: res.locals.requestId }, "unhandled request error");
+    if (res.headersSent) return res.destroy();
+    res.status(500).json({ error: "internal_error", requestId: res.locals.requestId });
+  };
+  app.use(handleError);
+  return app;
+}
+
+export const app = createApp();

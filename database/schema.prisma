@@ -1,0 +1,11 @@
+generator client {
+  provider = "prisma-client"
+  output = "../backend/src/generated"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Readiness uses SELECT 1. Domain models belong with their migrations.

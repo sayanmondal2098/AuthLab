@@ -1,0 +1,58 @@
+openapi: 3.1.0
+info:
+  title: AuthLab probes
+  version: 0.1.0
+paths:
+  /api/health:
+    get:
+      operationId: health
+      summary: Check API liveness without database access
+      responses:
+        '200':
+          description: Process responding
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, const: ok }
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/ready:
+    get:
+      operationId: ready
+      summary: Check PostgreSQL connectivity
+      responses:
+        '200':
+          description: Database responded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, const: ready }
+        '503':
+          description: Database unconfigured or unavailable
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, const: unavailable }
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  responses:
+    InternalError:
+      description: Unexpected server error
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error, requestId]
+            properties:
+              error: { type: string, const: internal_error }
+              requestId: { type: string, format: uuid }

@@ -1,0 +1,36 @@
+import { z } from "zod";
+
+export class ConfigError extends Error {}
+
+const schema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  PORT: z.coerce.number().int().min(1).max(65535).default(3001),
+  HOST: z.enum(["127.0.0.1", "0.0.0.0"]).optional(),
+  LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+  DATABASE_URL: z.string().url().refine(value => {
+    try {
+      const url = new URL(value);
+      return ["postgres:", "postgresql:"].includes(url.protocol) &&
+        !!url.hostname && url.pathname.length > 1;
+    } catch {
+      return false;
+    }
+  }).optional(),
+  LOCAL_DB_PASSWORD: z.string().min(1).optional(),
+});
+
+export function readConfig(env: NodeJS.ProcessEnv) {
+  const parsed = schema.safeParse(env);
+  if (!parsed.success) {
+    throw new ConfigError("Invalid configuration: " +
+      parsed.error.issues.map(issue => issue.path.join(".")).join(", "));
+  }
+  const config = parsed.data;
+  const production = config.NODE_ENV === "production";
+  if (production && !config.DATABASE_URL) throw new ConfigError("DATABASE_URL required");
+  if (config.LOCAL_DB_PASSWORD && config.DATABASE_URL) {
+    throw new ConfigError("Ambiguous database configuration");
+  }
+  return { ...config, HOST: config.HOST ?? (production ? "0.0.0.0" : "127.0.0.1") };
+}
+export type Config = ReturnType<typeof readConfig>;
