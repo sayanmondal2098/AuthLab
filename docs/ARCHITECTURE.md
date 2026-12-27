@@ -97,8 +97,8 @@ sign-in is not implemented. Client credentials, administrator-approved client
 registration, MFA and SAML remain incomplete. This subset has not been
 formally conformance-tested and must not be used to protect real services.
 
-Each tenant has a separately configured key ring. Startup validates key
-ownership, public and private signing-key consistency, and secret encoding;
+Each tenant has a separately configured key ring. Startup validates its tenant
+binding, public and private signing-key consistency, and secret encoding;
 rotation publishes a staged key before activation and retains the previous
 public key during the overlap. Secret references use the local environment
 provider in development or pinned Google Cloud Secret Manager versions in

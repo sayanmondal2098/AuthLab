@@ -67,6 +67,11 @@ describe("optional infrastructure providers", () => {
         dp: other.dp, dq: other.dq, qi: other.qi } };
       await expect(readRing(JSON.stringify(invalid), tenantA)).rejects.toThrow();
 
+      const prepared = await rotate("prepare", tenantA, JSON.stringify(ring));
+      const invalidStaged = { ...prepared, staged: { ...prepared.staged, d: other.d, p: other.p, q: other.q,
+        dp: other.dp, dq: other.dq, qi: other.qi } };
+      await expect(readRing(JSON.stringify(invalidStaged), tenantA)).rejects.toThrow();
+
       const final = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
       const last = final.indexOf(ring.cookie.at(-1)!);
       const alias = ring.cookie.slice(0, -1) + final[last + 1];
