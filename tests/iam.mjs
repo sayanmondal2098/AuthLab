@@ -50,6 +50,16 @@ export async function verifyIam({ fixtures, owner, runtime }) {
   await roles("delete", "/roles/" + b.roleId, null, 404);
   await roles("put", "/users/" + access.userId + "/roles/" + a.roleId, null, 403);
   await roles("put", "/users/" + foreign.userId + "/roles/" + a.roleId, null, 404);
+  const isolated = await issue(b.scope, "ACCESS");
+  const second = api(b.scope, isolated);
+  await owner.application.update({ where: { id: b.scope.applicationId }, data: { disabledAt: new Date() } });
+  await second("get", "/roles", null, 401);
+  await owner.application.update({ where: { id: b.scope.applicationId }, data: { disabledAt: null } });
+  await second("get", "/permissions");
+  const secondMember = await owner.tenantMembership.findFirstOrThrow({ where: { userId: isolated.userId } });
+  await owner.userRole.deleteMany({ where: { ...b.scope, membershipId: secondMember.id } });
+  await second("get", "/permissions", null, 403);
+  console.log("PASS immediate application disable and operator grant revocation");
   console.log("PASS bearer binding, platform boundaries, operator separation, escalation and tenant denial");
 
   const user = await users("post", "/users", { email: "Sam@example.invalid", profile: { displayName: "Sam" } });
@@ -114,6 +124,17 @@ export async function verifyIam({ fixtures, owner, runtime }) {
   assert.equal(await simulate(), true);
   await roles("delete", path + "/roles/" + manager.id);
   assert.equal(await simulate(), false);
+  const now = Date.now();
+  for (const start of [-120000, 120000]) {
+    await owner.temporaryRoleAssignment.create({ data: {
+      ...a.scope, roleId: reader.id, membershipId: member.id,
+      startsAt: new Date(now + start), expiresAt: new Date(now + start + 60000),
+    } });
+  }
+  assert.equal(await simulate(), false);
+  await roles("post", path + "/temporary-roles", {
+    roleId: manager.id, expiresAt: new Date(now - 1000).toISOString(),
+  }, 400);
   const temporary = await roles("post", path + "/temporary-roles", {
     roleId: manager.id, expiresAt: new Date(Date.now() + 60000).toISOString(),
   });
@@ -131,6 +152,10 @@ export async function verifyIam({ fixtures, owner, runtime }) {
   const enforce = ownerId => withScope(runtime, a.scope, tx =>
     requirePermission(tx, a.scope, "Bearer " + live.value, "invoice", "read", { ownerId }));
   assert.equal(await enforce(user.id), member.id);
+  await owner.tenantMembership.update({ where: { id: member.id }, data: { suspendedAt: new Date() } });
+  await assert.rejects(enforce(user.id), { status: 401 });
+  assert.equal(await simulate({ ownerId: user.id }), false);
+  await owner.tenantMembership.update({ where: { id: member.id }, data: { suspendedAt: null } });
   await assert.rejects(enforce(a.userId), { status: 403 });
   await roles("post", "/policies", { ...policy, effect: "DENY", name: "blocked", conditions: { groupId: group.id } });
   assert.equal(await simulate({ ownerId: user.id }), false);
