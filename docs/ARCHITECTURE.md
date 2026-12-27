@@ -56,11 +56,18 @@ proxy. Before adding browser API calls, configure the public HTTPS API origin
 and review CORS, cookies and CSRF for the actual origins. Never embed a
 secret in a frontend build. No publishing workflow is enabled.
 
+## Identity and authorization
+
+The [IAM modules](ADMIN.md) bind a bearer digest to a live membership,
+tenant, application and session version. A platform application provides
+the tenant-wide control plane. The API authorizes each route before
+its handler runs and commits administrative mutations with their audit
+records. The resource guard uses the same permission engine as simulation.
+
 ## Future identity boundaries
 
 Use the [scoped transaction API](DATABASE.md) for all identity operations.
-Design server-side sessions, revocation and least-privilege authorization
-before administration features. Persist shared security state in PostgreSQL.
+Add interactive sign-in, session rotation and recovery before an admin UI. Persist shared security state in PostgreSQL.
 Select maintained protocol libraries according to role, for example
 `openid-client` for relying-party flows, `oidc-provider` for an issuer and
 `@node-saml/node-saml` for SAML service-provider flows. These are candidates

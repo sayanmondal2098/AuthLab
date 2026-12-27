@@ -55,7 +55,7 @@ try {
 }
 ```
 
-Expect three successful migrations and no pending work. No seed runs.
+Expect four successful migrations and no pending work. No seed runs.
 Never run migrate dev, db push, reset or local seed commands against Neon.
 
 ## 4. Separate runtime privileges

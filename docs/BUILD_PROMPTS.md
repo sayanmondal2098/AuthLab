@@ -4,7 +4,7 @@ Use one increment per reviewable pull request. Preserve the zero-spend
 constraint; do not deploy, connect external services, use real credentials,
 or change permissions or billing without explicit approval. Use local or
 ephemeral test dependencies and never commit secrets. Update documentation and
-run focused tests for each increment. The database foundation is implemented. Authentication, policy enforcement and deployment remain pending.
+run focused tests for each increment. The database foundation is implemented. The [IAM API](ADMIN.md) enforces operator sessions, RBAC and attribute policies. Interactive login and deployment remain pending.
 
 ## 1. Data model and tenant isolation (implemented at the database layer)
 
@@ -29,7 +29,7 @@ logout/revocation, CSRF, tenant boundaries and secure cookie configuration.
 No secrets or real credentials are committed; document local-only configuration
 and residual risks.
 
-## 3. RBAC
+## 3. RBAC (implemented for administrative and scoped resource operations)
 
 **Prompt:** Add tenant-scoped roles and permissions with server-side,
 default-deny authorization and least-privilege defaults. Protect every new

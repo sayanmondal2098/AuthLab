@@ -5,7 +5,7 @@ import { attributes, codePart, decide, effective, type Tx } from "./authorizatio
 export class Failure extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
-export function forbid(condition: unknown): void {
+export function forbid(condition: boolean): void {
   if (condition) throw new Failure(403, "forbidden");
 }
 export type Context = { tenantId: string; applicationId: string };

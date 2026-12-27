@@ -4,9 +4,9 @@ Sayan Mondal's self-hostable identity and access management project for personal
 applications and cybersecurity research.
 
 **Foundation only.** The React landing page and Express API run locally with
-PostgreSQL. The database enforces tenant and application scope. Authentication,
-authorization decisions, OAuth/OIDC and SAML flows are still pending. Do not
-use this build to protect data or services.
+PostgreSQL. The [administrative API](docs/ADMIN.md) uses scoped operator
+sessions, role grants and attribute policies. Interactive sign-in, OAuth/OIDC
+and SAML flows are pending. Do not use this build to protect real services.
 
 ## Run the full stack
 
@@ -60,6 +60,14 @@ Never put credentials in Git, browser variables or logs.
 | `npm start` | Run the compiled API with process environment settings |
 | `npm run probe` | Run the [SDK example](examples/check.ts) against the local API |
 | `npm run generate` | Refresh Prisma after changing the [schema](database/schema.prisma) |
+
+## Identity and authorization
+
+The [operator guide](docs/ADMIN.md) covers session issuance, the three
+administrative duties and examples. The [OpenAPI contract](packages/openapi.yaml)
+includes 36 protected operations. Run `npm run openapi` to refresh it.
+The database integration suite exercises tenant and application isolation,
+session ownership, role escalation and policy denial using real HTTP requests.
 
 ## Database
 

@@ -76,17 +76,16 @@ await store.scoped({ tenantId, applicationId }, async tx => {
 });
 ```
 
-The actor is a membership ID. The database enforces scope consistency. It
-cannot authenticate a caller, evaluate policy JSON or determine whether the
-actor may grant that role. The runtime can set context itself. Keep arbitrary
+The actor is a membership ID. The database enforces scope consistency. The [IAM modules](ADMIN.md)
+validate the session, evaluate policies and authorize the action before writes. The runtime can set context itself. Keep arbitrary
 SQL, database credentials and unverified context out of client hands. Do not
 expose raw constraint errors. The public probes do not use identity tables.
 
 ## Secret material
 
-Use [hashPassword](../backend/src/platform/secrets.ts) outside the transaction.
+Use [hashPassword](../backend/src/platform/secrets.ts) for password changes.
 It uses Node scrypt with a fresh 16-byte salt, N = 131072, r = 8, p = 1 and a
-64-byte result. Bound concurrency before enabling sign-in. See the
+64-byte result. The administrative reset limits concurrent hashes to one per process. See the
 [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
 Only one active password hash is allowed per user. Revoke the old credential
 and insert its replacement atomically. The format check cannot establish that
