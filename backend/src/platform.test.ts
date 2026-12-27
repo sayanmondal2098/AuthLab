@@ -33,6 +33,8 @@ describe("runtime configuration", () => {
   it("accepts only canonical HTTPS issuer bases without credentials, query, or fragment", () => {
     expect(readConfig({ ISSUER_BASE_URL: "https://id.example.invalid/auth" }).ISSUER_BASE_URL)
       .toBe("https://id.example.invalid/auth");
+    expect(readConfig({ ISSUER_BASE_URL: "https://id.example.invalid" }).ISSUER_BASE_URL)
+      .toBe("https://id.example.invalid");
     for (const ISSUER_BASE_URL of [
       "http://id.example.invalid", "https://id.example.invalid/", "https://ID.example.invalid",
       "https://id.example.invalid:443", "https://user@id.example.invalid",

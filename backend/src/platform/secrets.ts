@@ -5,7 +5,7 @@ import { argon2id, hash } from "argon2";
 export async function hashPassword(password: string) {
   if (!password) throw new Error("Password required");
   return hash(password, { type: argon2id, memoryCost: 65536, timeCost: 3, parallelism: 1,
-    hashLength: 32, saltLength: 16 });
+    hashLength: 32, salt: randomBytes(16) });
 }
 
 // Only for uniformly random, high-entropy token material. Return the value once.

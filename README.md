@@ -69,6 +69,15 @@ includes 36 protected operations. Run `npm run openapi` to refresh it.
 The database integration suite exercises tenant and application isolation,
 session ownership, role escalation and policy denial using real HTTP requests.
 
+New administrator-set passwords use Argon2id; existing scrypt hashes are
+preserved. `ISSUER_BASE_URL` optionally validates a canonical HTTPS base for
+a future per-tenant issuer, but does not enable any endpoints.
+
+Interactive login, self-service password reset, lockout and rate limiting,
+MFA, recovery codes, passkeys, OAuth/OIDC and SAML identity-provider flows are
+not implemented or conformance-tested. The existing administrative session
+revocation does not provide an interactive session-management interface.
+
 ## Database
 
 Compose applies versioned migrations before starting the API. Run
