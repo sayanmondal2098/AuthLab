@@ -37,6 +37,10 @@ No login credentials or usable tokens are seeded.
   The same email can appear in another tenant. Each user has at most one
   membership and profile. A suspended membership retains its links. Application
   code must check suspension, expiration and revocation before granting access.
+- The tenant UUID is the immutable issuer identifier. A database trigger
+  prevents updates to it, including for tenants with no dependent records.
+  The externally configured issuer base is part of the external identity and
+  must not be changed without an identity migration.
 - Groups are tenant-wide. Permissions, roles, direct and temporary membership
   grants, group grants, service-account grants, hierarchy edges and policies
   belong to one application. Composite references carry tenantId and, for

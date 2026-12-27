@@ -64,12 +64,39 @@ the tenant-wide control plane. The API authorizes each route before
 its handler runs and commits administrative mutations with their audit
 records. The resource guard uses the same permission engine as simulation.
 
-## Future identity boundaries
+## Tenant issuer boundary
 
-Use the [scoped transaction API](DATABASE.md) for all identity operations.
-Add interactive sign-in, session rotation and recovery before an admin UI. Persist shared security state in PostgreSQL.
-Select maintained protocol libraries according to role, for example
-`openid-client` for relying-party flows, `oidc-provider` for an issuer and
-`@node-saml/node-saml` for SAML service-provider flows. These are candidates
-only. No protocol dependency, provider registration or signing material is
-needed to run this foundation.
+The planned issuer for each tenant is
+`ISSUER_BASE_URL/tenants/<tenant-id>`, where the canonical HTTPS base is
+operator-configured and the tenant ID is the PostgreSQL UUID. A database
+trigger prevents changing that ID. Changing the base URL changes every
+issuer and is an identity migration, not a routine configuration change.
+External identities must be keyed by `(issuer, subject)`, never email alone.
+Identical emails in different tenants represent independent users.
+
+The [issuer helper](../backend/src/platform/issuer.ts) constructs the issuer
+and verifies RS256 `at+jwt` access tokens against a caller-supplied trusted
+tenant key set, expected audience and issuer. It does not establish that a
+tenant or user is active, grant permissions, verify ID tokens, or implement a
+complete OAuth resource server. No endpoint currently uses it. Future
+consumers must establish the tenant, keys and audience independently of
+untrusted token claims and must perform tenant-scoped membership and
+authorization checks. Platform administration must remain separate from
+tenant administration.
+
+The [provider interfaces](../backend/src/platform/providers.ts) define email
+delivery and secret lookup boundaries. The local environment secret provider
+is for development and tests only and rejects production; the disabled email
+provider fails explicitly. No SMTP or Google Cloud Secret Manager integration
+is provided. Email verification and self-service password recovery remain
+disabled. Administrator-managed provisioning and password reset use the
+existing scoped administrative API.
+
+No OAuth/OIDC issuer, discovery document, JWKS endpoint, signing key
+provisioning or rotation, token issuance, or protocol conformance testing is
+implemented yet. No protocol endpoint should be enabled until an appropriate
+maintained issuer library, persistent tenant-scoped state, independently
+managed signing keys and hosted secret provider are integrated. Hosted
+deployments must fail closed if required secrets are unavailable. Use the
+[scoped transaction API](DATABASE.md) for identity operations and persist
+shared security state in PostgreSQL.

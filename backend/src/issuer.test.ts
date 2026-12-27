@@ -28,14 +28,21 @@ describe("tenant issuer boundaries", () => {
         .setJti("synthetic-token").setIssuedAt().setExpirationTime(expiry).sign(key);
     const issuerA = tenantIssuer(base, tenantA);
     const token = await make(issuerA, keyA.privateKey);
-    expect((await verifyTenantAccessToken(token, base, tenantA, "synthetic-api", jwks)).sub)
-      .toBe("synthetic-user");
+    const identityA = await verifyTenantAccessToken(token, base, tenantA, "synthetic-api", jwks);
+    const identityB = await verifyTenantAccessToken(await make(tenantIssuer(base, tenantB), keyA.privateKey),
+      base, tenantB, "synthetic-api", jwks);
+    expect(identityA.sub).toBe(identityB.sub);
+    expect(identityA.iss).not.toBe(identityB.iss);
     await expect(verifyTenantAccessToken(token, base, tenantB, "synthetic-api", jwks)).rejects.toThrow();
     await expect(verifyTenantAccessToken(token, base, tenantA, "other-api", jwks)).rejects.toThrow();
     await expect(verifyTenantAccessToken(await make(issuerA, keyA.privateKey, "1s ago"),
       base, tenantA, "synthetic-api", jwks)).rejects.toThrow();
     await expect(verifyTenantAccessToken(await make(issuerA, keyB.privateKey),
       base, tenantA, "synthetic-api", jwks)).rejects.toThrow();
+    const missingClaims = await new SignJWT({})
+      .setProtectedHeader({ alg: "RS256", typ: "at+jwt", kid: "synthetic" })
+      .setIssuer(issuerA).setAudience("synthetic-api").setExpirationTime("5m").sign(keyA.privateKey);
+    await expect(verifyTenantAccessToken(missingClaims, base, tenantA, "synthetic-api", jwks)).rejects.toThrow();
   });
 });
 

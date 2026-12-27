@@ -71,7 +71,8 @@ session ownership, role escalation and policy denial using real HTTP requests.
 
 New administrator-set passwords use Argon2id; existing scrypt hashes are
 preserved. `ISSUER_BASE_URL` optionally validates a canonical HTTPS base for
-a future per-tenant issuer, but does not enable any endpoints.
+a future per-tenant issuer. Tenant issuer construction and access-token
+validation helpers do not enable any endpoints.
 
 Interactive login, self-service password reset, lockout and rate limiting,
 MFA, recovery codes, passkeys, OAuth/OIDC and SAML identity-provider flows are

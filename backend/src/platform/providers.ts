@@ -1,4 +1,5 @@
 export interface SecretProvider {
+  // References must come from trusted server configuration, not requests.
   get(reference: string): Promise<string>;
 }
 
