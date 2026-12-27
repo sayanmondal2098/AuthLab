@@ -3,10 +3,12 @@
 Sayan Mondal's self-hostable identity and access management project for personal
 applications and cybersecurity research.
 
-**Foundation only.** The React landing page and Express API run locally with
+**Foundation only.** The React console shell and Express API run locally with
 PostgreSQL. The [administrative API](docs/ADMIN.md) uses scoped operator
-sessions, role grants and attribute policies. Interactive sign-in, OAuth/OIDC
-and SAML flows are pending. Do not use this build to protect real services.
+sessions, role grants and attribute policies. The console displays public
+health probes and an API reference; its management controls are not yet
+implemented. Interactive sign-in, OAuth/OIDC and SAML flows are pending. Do
+not use this build to protect real services.
 
 ## Run the full stack
 
@@ -41,6 +43,13 @@ npm run dev
 
 Installation generates the Prisma client. Vite serves the frontend on
 <http://127.0.0.1:5173> and forwards `/api` to port 3001. Stop both with Ctrl+C.
+The production build uses relative asset paths and can be served under
+`/AuthLab/`. For a static host on a different origin, set the public
+`VITE_API_ORIGIN` at build time to the canonical HTTPS API origin, without a
+path or trailing slash. Without it, probes use the current origin; the local
+Vite proxy handles them during development. Only the public health and
+readiness endpoints allow cross-origin requests. Protected API access and
+OIDC console sign-in are not implemented.
 For a local database, copy [.env.example](.env.example) to
 `backend/.env.local` and set `DATABASE_URL` there. Use an isolated development
 database. The root `.env` is deliberately ignored by the development scripts.

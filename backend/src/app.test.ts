@@ -15,4 +15,13 @@ describe("GET /api/health", () => {
 
     expect(response.status).toBe(404);
   });
+
+  it("allows cross-origin access only to public probes", async () => {
+    for (const path of ["/api/health", "/api/ready"]) {
+      const response = await request(app).get(path).set("Origin", "https://console.example.invalid");
+      expect(response.headers["access-control-allow-origin"]).toBe("*");
+    }
+    const response = await request(app).post("/api/login").set("Origin", "https://console.example.invalid");
+    expect(response.headers["access-control-allow-origin"]).toBeUndefined();
+  });
 });

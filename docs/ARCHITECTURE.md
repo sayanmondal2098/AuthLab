@@ -16,8 +16,10 @@ Browser -> Vite (development) or nginx (Compose)
               /api/* -> Express -> Prisma -> PostgreSQL
 ```
 
-The current React page is static. The proxy is available for probes and
-future UI calls. Compose runs a compiled frontend and API plus PostgreSQL 17.
+The React console displays public health and readiness probes and a selected
+interactive API reference. Protected controls remain unavailable because
+interactive authentication is not implemented. The proxy is available for
+probes and future UI calls. Compose runs a compiled frontend and API plus PostgreSQL 17.
 Its database volume belongs to local development. No state lives on the API
 filesystem.
 
@@ -51,10 +53,12 @@ On SIGTERM the server stops accepting requests and disconnects Prisma after
 draining, with an eight-second exit deadline.
 
 Use the static contents of `frontend/dist` for GitHub Pages. Relative asset
-paths support a repository subdirectory. Pages cannot supply the local
-proxy. Before adding browser API calls, configure the public HTTPS API origin
-and review CORS, cookies and CSRF for the actual origins. Never embed a
-secret in a frontend build. No publishing workflow is enabled.
+paths support `/AuthLab/`. Pages cannot supply the local proxy. Set the public
+`VITE_API_ORIGIN` at build time to a canonical HTTPS origin for cross-origin
+probes. Only the anonymous probes allow cross-origin requests, with no
+credentials. Before adding protected browser API calls, review CORS, cookies
+and CSRF for the actual origins. Never embed a secret in a frontend build. No
+publishing workflow is enabled.
 
 ## Identity and authorization
 

@@ -23,10 +23,12 @@ export function createApp(database?: Database, log?: Logger) {
   });
 
   app.get("/api/health", (_req, res) => {
+    res.set("Access-Control-Allow-Origin", "*");
     res.json({ status: "ok" });
   });
 
   app.get("/api/ready", async (_req, res) => {
+    res.set("Access-Control-Allow-Origin", "*");
     if (database) {
       try {
         await database.check();
