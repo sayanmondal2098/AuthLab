@@ -47,7 +47,7 @@ export async function verifyOidc({ fixtures, owner, runtime }) {
     if (token) req = req.set("Authorization", "Bearer " + token);
     const cookie = [...cookies.values()].filter(c => url.pathname.startsWith(c.path)).map(c => c.value).join("; ");
     if (cookie) req = req.set("Cookie", cookie);
-    if (form) req = req.type("form").set("Origin", base).send(form);
+    if (form) req = req.type("form").set("Origin", url.pathname.includes("/interaction/") ? base : new URL(redirect_uri).origin).send(form);
     const res = await req;
     for (const item of res.headers["set-cookie"] ?? []) {
       const value = item.split(";")[0];
@@ -98,7 +98,7 @@ export async function verifyOidc({ fixtures, owner, runtime }) {
   assert.ok(callback.searchParams.has("code"), callback.searchParams.get("error") ?? "no code");
   const exchange = { grant_type: "authorization_code", code: callback.searchParams.get("code"), client_id, redirect_uri, code_verifier, resource };
   const tokens = await send(discovery.token_endpoint, exchange);
-  assert.equal(tokens.status, 200, "exchange " + tokens.body.error);
+  assert.equal(tokens.status, 200, "exchange " + tokens.body.error_description);
   const { access_token, id_token, refresh_token } = tokens.body;
   const identity = await jwtVerify(id_token, createLocalJWKSet(publicSet), { issuer, audience: client_id });
   assert.equal(identity.payload.sub, a.userId);
@@ -116,7 +116,7 @@ export async function verifyOidc({ fixtures, owner, runtime }) {
   assert.equal((await profile(access_token)).status, 200);
   const refresh = { grant_type: "refresh_token", client_id, refresh_token, resource };
   const fresh = await send(discovery.token_endpoint, refresh);
-  assert.equal(fresh.status, 200, "refresh " + fresh.body.error);
+  assert.equal(fresh.status, 200, "refresh " + fresh.body.error_description);
   assert.notEqual(fresh.body.refresh_token, refresh_token);
   assert.equal(decodeProtectedHeader(fresh.body.access_token).kid, active.active.kid);
   assert.equal((await profile(fresh.body.access_token)).status, 200);
