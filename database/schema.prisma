@@ -1,6 +1,6 @@
 generator client {
-  provider = "prisma-client"
-  output = "../backend/src/generated"
+  provider            = "prisma-client"
+  output              = "../backend/src/generated"
   importFileExtension = "js"
 }
 
@@ -8,4 +8,568 @@ datasource db {
   provider = "postgresql"
 }
 
-// Readiness uses SELECT 1. Domain models belong with their migrations.
+enum PolicyEffect {
+  ALLOW
+  DENY
+}
+
+enum MfaKind {
+  TOTP
+  WEBAUTHN
+}
+
+enum Severity {
+  INFO
+  WARNING
+  CRITICAL
+}
+
+model Tenant {
+  id                 String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug               String             @unique @db.VarChar(80)
+  name               String
+  loginRetentionDays Int                @default(30)
+  auditRetentionDays Int                @default(365)
+  eventRetentionDays Int                @default(90)
+  createdAt          DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime           @default(now()) @updatedAt @db.Timestamptz(3)
+  users              User[]
+  userProfiles       UserProfile[]
+  tenantMemberships  TenantMembership[]
+  credentials        Credential[]
+  groups             Group[]
+  groupMemberships   GroupMembership[]
+  applications       Application[]
+  mfaMethods         MfaMethod[]
+  recoveryCodes      RecoveryCode[]
+}
+
+model User {
+  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String            @db.Uuid
+  email            String            @db.VarChar(320)
+  disabledAt       DateTime?         @db.Timestamptz(3)
+  createdAt        DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime          @default(now()) @updatedAt @db.Timestamptz(3)
+  tenant           Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  userProfile      UserProfile?
+  tenantMembership TenantMembership?
+  credentials      Credential[]
+  mfaMethods       MfaMethod[]
+  recoveryCodes    RecoveryCode[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, email])
+}
+
+model UserProfile {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String   @db.Uuid
+  displayName String
+  locale      String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  userId      String   @db.Uuid
+  user        User     @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, userId])
+}
+
+model TenantMembership {
+  id                       String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId                 String                    @db.Uuid
+  joinedAt                 DateTime                  @default(now()) @db.Timestamptz(3)
+  suspendedAt              DateTime?                 @db.Timestamptz(3)
+  createdAt                DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt                DateTime                  @default(now()) @updatedAt @db.Timestamptz(3)
+  tenant                   Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  userId                   String                    @db.Uuid
+  user                     User                      @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  groupMemberships         GroupMembership[]
+  userRoles                UserRole[]
+  temporaryRoleAssignments TemporaryRoleAssignment[]
+  oAuthGrants              OAuthGrant[]
+  userConsents             UserConsent[]
+  sessions                 Session[]
+  loginAttempts            LoginAttempt[]
+  auditLogs                AuditLog[]
+  securityEvents           SecurityEvent[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, userId])
+}
+
+model Credential {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String    @db.Uuid
+  passwordHash String
+  revokedAt    DateTime? @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+  tenant       Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  userId       String    @db.Uuid
+  user         User      @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([tenantId, userId])
+}
+
+model Group {
+  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String            @db.Uuid
+  name             String
+  createdAt        DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime          @default(now()) @updatedAt @db.Timestamptz(3)
+  tenant           Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  groupMemberships GroupMembership[]
+  groupRoles       GroupRole[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+}
+
+model GroupMembership {
+  id           String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String           @db.Uuid
+  createdAt    DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime         @default(now()) @updatedAt @db.Timestamptz(3)
+  tenant       Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  groupId      String           @db.Uuid
+  group        Group            @relation(fields: [tenantId, groupId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  membershipId String           @db.Uuid
+  membership   TenantMembership @relation(fields: [tenantId, membershipId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, groupId, membershipId])
+  @@index([tenantId, membershipId])
+}
+
+model Application {
+  serviceAccountRoles      ServiceAccountRole[]
+  id                       String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId                 String                    @db.Uuid
+  slug                     String
+  name                     String
+  disabledAt               DateTime?                 @db.Timestamptz(3)
+  createdAt                DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt                DateTime                  @default(now()) @updatedAt @db.Timestamptz(3)
+  tenant                   Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  serviceAccounts          ServiceAccount[]
+  roles                    Role[]
+  permissions              Permission[]
+  rolePermissions          RolePermission[]
+  userRoles                UserRole[]
+  groupRoles               GroupRole[]
+  roleHierarchys           RoleHierarchy[]
+  authorizationPolicys     AuthorizationPolicy[]
+  temporaryRoleAssignments TemporaryRoleAssignment[]
+  oAuthClients             OAuthClient[]
+  redirectUris             RedirectUri[]
+  oAuthGrants              OAuthGrant[]
+  userConsents             UserConsent[]
+  refreshTokens            RefreshToken[]
+  samlProviders            SamlProvider[]
+  signingKeyMetadatas      SigningKeyMetadata[]
+  sessions                 Session[]
+  loginAttempts            LoginAttempt[]
+  auditLogs                AuditLog[]
+  securityEvents           SecurityEvent[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, slug])
+}
+
+model ServiceAccount {
+  serviceAccountRoles ServiceAccountRole[]
+  id                  String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId            String               @db.Uuid
+  applicationId       String               @db.Uuid
+  name                String
+  disabledAt          DateTime?            @db.Timestamptz(3)
+  createdAt           DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime             @default(now()) @updatedAt @db.Timestamptz(3)
+  application         Application          @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  oAuthClients        OAuthClient[]
+
+  @@unique([tenantId, applicationId, id])
+  @@unique([tenantId, applicationId, name])
+}
+
+model Role {
+  serviceAccountRoles      ServiceAccountRole[]
+  id                       String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId                 String                    @db.Uuid
+  applicationId            String                    @db.Uuid
+  name                     String
+  rank                     Int                       @default(0)
+  createdAt                DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt                DateTime                  @default(now()) @updatedAt @db.Timestamptz(3)
+  application              Application               @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  rolePermissions          RolePermission[]
+  userRoles                UserRole[]
+  groupRoles               GroupRole[]
+  parentEdges              RoleHierarchy[]           @relation("parentRole")
+  childEdges               RoleHierarchy[]           @relation("childRole")
+  temporaryRoleAssignments TemporaryRoleAssignment[]
+
+  @@unique([tenantId, applicationId, id])
+  @@unique([tenantId, applicationId, name])
+  @@unique([tenantId, applicationId, id, rank])
+}
+
+model Permission {
+  id                   String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId             String                @db.Uuid
+  applicationId        String                @db.Uuid
+  code                 String
+  description          String?
+  createdAt            DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime              @default(now()) @updatedAt @db.Timestamptz(3)
+  application          Application           @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  rolePermissions      RolePermission[]
+  authorizationPolicys AuthorizationPolicy[]
+
+  @@unique([tenantId, applicationId, id])
+  @@unique([tenantId, applicationId, code])
+}
+
+model RolePermission {
+  id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String      @db.Uuid
+  applicationId String      @db.Uuid
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime    @default(now()) @updatedAt @db.Timestamptz(3)
+  application   Application @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  roleId        String      @db.Uuid
+  role          Role        @relation(fields: [tenantId, applicationId, roleId], references: [tenantId, applicationId, id], onDelete: Restrict, onUpdate: Restrict)
+  permissionId  String      @db.Uuid
+  permission    Permission  @relation(fields: [tenantId, applicationId, permissionId], references: [tenantId, applicationId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, applicationId, roleId, permissionId])
+  @@index([tenantId, applicationId, permissionId])
+}
+
+model UserRole {
+  id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String           @db.Uuid
+  applicationId String           @db.Uuid
+  createdAt     DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime         @default(now()) @updatedAt @db.Timestamptz(3)
+  application   Application      @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  membershipId  String           @db.Uuid
+  membership    TenantMembership @relation(fields: [tenantId, membershipId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  roleId        String           @db.Uuid
+  role          Role             @relation(fields: [tenantId, applicationId, roleId], references: [tenantId, applicationId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, applicationId, membershipId, roleId])
+  @@index([tenantId, applicationId, roleId])
+}
+
+model GroupRole {
+  id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String      @db.Uuid
+  applicationId String      @db.Uuid
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime    @default(now()) @updatedAt @db.Timestamptz(3)
+  application   Application @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  groupId       String      @db.Uuid
+  group         Group       @relation(fields: [tenantId, groupId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  roleId        String      @db.Uuid
+  role          Role        @relation(fields: [tenantId, applicationId, roleId], references: [tenantId, applicationId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, applicationId, groupId, roleId])
+  @@index([tenantId, applicationId, roleId])
+}
+
+model RoleHierarchy {
+  id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String      @db.Uuid
+  applicationId String      @db.Uuid
+  parentRank    Int
+  childRank     Int
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime    @default(now()) @updatedAt @db.Timestamptz(3)
+  application   Application @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  parentId      String      @db.Uuid
+  parent        Role        @relation("parentRole", fields: [tenantId, applicationId, parentId, parentRank], references: [tenantId, applicationId, id, rank], onDelete: Restrict, onUpdate: Restrict)
+  childId       String      @db.Uuid
+  child         Role        @relation("childRole", fields: [tenantId, applicationId, childId, childRank], references: [tenantId, applicationId, id, rank], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, applicationId, parentId, childId])
+  @@index([tenantId, applicationId, childId, childRank])
+}
+
+model AuthorizationPolicy {
+  id            String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String       @db.Uuid
+  applicationId String       @db.Uuid
+  name          String
+  effect        PolicyEffect
+  conditions    Json
+  enabled       Boolean      @default(false)
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime     @default(now()) @updatedAt @db.Timestamptz(3)
+  application   Application  @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  permissionId  String       @db.Uuid
+  permission    Permission   @relation(fields: [tenantId, applicationId, permissionId], references: [tenantId, applicationId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, applicationId, name])
+  @@index([tenantId, applicationId, permissionId])
+}
+
+model TemporaryRoleAssignment {
+  id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String           @db.Uuid
+  applicationId String           @db.Uuid
+  startsAt      DateTime         @default(now()) @db.Timestamptz(3)
+  expiresAt     DateTime         @db.Timestamptz(3)
+  revokedAt     DateTime?        @db.Timestamptz(3)
+  createdAt     DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime         @default(now()) @updatedAt @db.Timestamptz(3)
+  application   Application      @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  membershipId  String           @db.Uuid
+  membership    TenantMembership @relation(fields: [tenantId, membershipId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  roleId        String           @db.Uuid
+  role          Role             @relation(fields: [tenantId, applicationId, roleId], references: [tenantId, applicationId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, applicationId, membershipId, roleId, startsAt])
+  @@index([tenantId, applicationId, roleId])
+  @@index([tenantId, applicationId, expiresAt])
+}
+
+model OAuthClient {
+  id               String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String          @db.Uuid
+  applicationId    String          @db.Uuid
+  publicId         String
+  secretDigest     Bytes?          @db.ByteA
+  disabledAt       DateTime?       @db.Timestamptz(3)
+  createdAt        DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime        @default(now()) @updatedAt @db.Timestamptz(3)
+  application      Application     @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  serviceAccountId String?         @db.Uuid
+  serviceAccount   ServiceAccount? @relation(fields: [tenantId, applicationId, serviceAccountId], references: [tenantId, applicationId, id], onDelete: Restrict, onUpdate: Restrict)
+  redirectUris     RedirectUri[]
+  oAuthGrants      OAuthGrant[]
+  userConsents     UserConsent[]
+
+  @@unique([tenantId, applicationId, id])
+  @@unique([tenantId, applicationId, publicId])
+  @@index([tenantId, applicationId, serviceAccountId])
+}
+
+model RedirectUri {
+  id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String      @db.Uuid
+  applicationId String      @db.Uuid
+  uri           String      @db.VarChar(2048)
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime    @default(now()) @updatedAt @db.Timestamptz(3)
+  application   Application @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  clientId      String      @db.Uuid
+  client        OAuthClient @relation(fields: [tenantId, applicationId, clientId], references: [tenantId, applicationId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, applicationId, clientId, uri])
+}
+
+model OAuthGrant {
+  id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String           @db.Uuid
+  applicationId String           @db.Uuid
+  scopes        String[]         @default([])
+  expiresAt     DateTime         @db.Timestamptz(3)
+  revokedAt     DateTime?        @db.Timestamptz(3)
+  createdAt     DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime         @default(now()) @updatedAt @db.Timestamptz(3)
+  application   Application      @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  clientId      String           @db.Uuid
+  client        OAuthClient      @relation(fields: [tenantId, applicationId, clientId], references: [tenantId, applicationId, id], onDelete: Restrict, onUpdate: Restrict)
+  membershipId  String           @db.Uuid
+  membership    TenantMembership @relation(fields: [tenantId, membershipId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  refreshTokens RefreshToken[]
+
+  @@unique([tenantId, applicationId, id])
+  @@index([tenantId, applicationId, clientId])
+  @@index([tenantId, membershipId])
+  @@index([tenantId, applicationId, expiresAt])
+}
+
+model UserConsent {
+  id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String           @db.Uuid
+  applicationId String           @db.Uuid
+  scopes        String[]         @default([])
+  revokedAt     DateTime?        @db.Timestamptz(3)
+  createdAt     DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime         @default(now()) @updatedAt @db.Timestamptz(3)
+  application   Application      @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  clientId      String           @db.Uuid
+  client        OAuthClient      @relation(fields: [tenantId, applicationId, clientId], references: [tenantId, applicationId, id], onDelete: Restrict, onUpdate: Restrict)
+  membershipId  String           @db.Uuid
+  membership    TenantMembership @relation(fields: [tenantId, membershipId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, applicationId, clientId, membershipId])
+  @@index([tenantId, membershipId])
+}
+
+model RefreshToken {
+  id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String      @db.Uuid
+  applicationId String      @db.Uuid
+  tokenDigest   Bytes
+  expiresAt     DateTime    @db.Timestamptz(3)
+  revokedAt     DateTime?   @db.Timestamptz(3)
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime    @default(now()) @updatedAt @db.Timestamptz(3)
+  application   Application @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  grantId       String      @db.Uuid
+  grant         OAuthGrant  @relation(fields: [tenantId, applicationId, grantId], references: [tenantId, applicationId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, applicationId, tokenDigest])
+  @@index([tenantId, applicationId, grantId])
+  @@index([tenantId, applicationId, expiresAt])
+}
+
+model SamlProvider {
+  id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String      @db.Uuid
+  applicationId String      @db.Uuid
+  entityId      String
+  metadataUrl   String
+  enabled       Boolean     @default(false)
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime    @default(now()) @updatedAt @db.Timestamptz(3)
+  application   Application @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, applicationId, entityId])
+}
+
+model SigningKeyMetadata {
+  id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String      @db.Uuid
+  applicationId String      @db.Uuid
+  kid           String
+  algorithm     String
+  keyReference  String
+  expiresAt     DateTime?   @db.Timestamptz(3)
+  retiredAt     DateTime?   @db.Timestamptz(3)
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime    @default(now()) @updatedAt @db.Timestamptz(3)
+  application   Application @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, applicationId, kid])
+  @@index([tenantId, applicationId, expiresAt])
+}
+
+model Session {
+  id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String           @db.Uuid
+  applicationId String           @db.Uuid
+  tokenDigest   Bytes
+  expiresAt     DateTime         @db.Timestamptz(3)
+  revokedAt     DateTime?        @db.Timestamptz(3)
+  createdAt     DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime         @default(now()) @updatedAt @db.Timestamptz(3)
+  application   Application      @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  membershipId  String           @db.Uuid
+  membership    TenantMembership @relation(fields: [tenantId, membershipId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, applicationId, tokenDigest])
+  @@index([tenantId, membershipId])
+  @@index([tenantId, applicationId, expiresAt])
+}
+
+model MfaMethod {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String    @db.Uuid
+  kind            MfaKind
+  secretReference String?
+  publicKey       Bytes?
+  verifiedAt      DateTime? @db.Timestamptz(3)
+  revokedAt       DateTime? @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+  tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  userId          String    @db.Uuid
+  user            User      @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([tenantId, userId])
+}
+
+model RecoveryCode {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String    @db.Uuid
+  codeDigest Bytes
+  usedAt     DateTime? @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+  tenant     Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  userId     String    @db.Uuid
+  user       User      @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, userId, codeDigest])
+}
+
+model LoginAttempt {
+  id            String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String            @db.Uuid
+  applicationId String            @db.Uuid
+  succeeded     Boolean
+  reasonCode    String?
+  createdAt     DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime          @default(now()) @updatedAt @db.Timestamptz(3)
+  application   Application       @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  membershipId  String?           @db.Uuid
+  membership    TenantMembership? @relation(fields: [tenantId, membershipId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([tenantId, membershipId])
+  @@index([tenantId, applicationId, createdAt])
+}
+
+model AuditLog {
+  id            String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String            @db.Uuid
+  applicationId String            @db.Uuid
+  action        String
+  targetId      String?           @db.Uuid
+  outcome       String
+  createdAt     DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime          @default(now()) @updatedAt @db.Timestamptz(3)
+  application   Application       @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  actorId       String?           @db.Uuid
+  actor         TenantMembership? @relation(fields: [tenantId, actorId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([tenantId, actorId])
+  @@index([tenantId, applicationId, createdAt])
+}
+
+model SecurityEvent {
+  id            String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String            @db.Uuid
+  applicationId String            @db.Uuid
+  kind          String
+  severity      Severity
+  createdAt     DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime          @default(now()) @updatedAt @db.Timestamptz(3)
+  application   Application       @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  membershipId  String?           @db.Uuid
+  membership    TenantMembership? @relation(fields: [tenantId, membershipId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([tenantId, membershipId])
+  @@index([tenantId, applicationId, createdAt])
+}
+
+model ServiceAccountRole {
+  id               String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String         @db.Uuid
+  applicationId    String         @db.Uuid
+  serviceAccountId String         @db.Uuid
+  roleId           String         @db.Uuid
+  createdAt        DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime       @default(now()) @updatedAt @db.Timestamptz(3)
+  application      Application    @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  serviceAccount   ServiceAccount @relation(fields: [tenantId, applicationId, serviceAccountId], references: [tenantId, applicationId, id], onDelete: Restrict, onUpdate: Restrict)
+  role             Role           @relation(fields: [tenantId, applicationId, roleId], references: [tenantId, applicationId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, applicationId, serviceAccountId, roleId])
+  @@index([tenantId, applicationId, roleId])
+}
