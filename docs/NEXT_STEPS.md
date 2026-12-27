@@ -2,7 +2,7 @@
 
 ## Current foundation
 
-The modular backend, frontend, Prisma connectivity, local Compose stack and CI workflow are in place. See the [README](../README.md) for verification. Authentication and authorization are pending.
+The modular backend, frontend, Prisma migrations, scoped transactions, local Compose stack and CI workflow are in place. See the [README](../README.md) for verification. Authentication and authorization are pending.
 
 ## How to use this checklist
 
@@ -13,8 +13,9 @@ Keep hosting and development at zero spend. Use local or ephemeral test data and
 ## Ordered next steps
 
 - [ ] **Scope and design:** Define the first release, tenant and user lifecycle, trust boundaries and threat model. Record assumptions, risks and out-of-scope features.
-- [ ] **Data model and isolation:** Add a minimal PostgreSQL schema, migrations and server-side data-access layer for tenants and tenant-owned users. Enforce tenant scope in server logic and database design; do not trust client-supplied tenant IDs as authorization.
-- [ ] **Database verification:** Use a separate local or ephemeral database, not production, for migrations and tests. Test same-tenant access, cross-tenant read/write denial and missing context.
+- [x] **Database architecture:** Implement scoped PostgreSQL relations, versioned migrations and [transaction boundaries](DATABASE.md).
+- [x] **Database verification:** Test isolated migrations, missing context, tenant and application denial, rollback and retention.
+- [ ] **Trust boundaries:** Derive scopes from verified identities and add service-level authorization tests before exposing domain routes.
 - [ ] **Authentication and sessions:** Use maintained libraries; define tenant binding and account lifecycle. Implement secure password handling, session rotation, expiry and revocation, secure cookies, CSRF defenses and rate limiting. Test invalid credentials, logout and tenant boundaries.
 - [ ] **Roles and permissions:** Add tenant-scoped RBAC with default-deny and least-privilege server checks on every protected operation, including role assignment. Test allowed and denied operations, missing roles, cross-tenant access and escalation.
 - [ ] **Admin UI:** Build accessible tenant and role management on the authenticated API, with loading, error and denied states. Test key flows and direct API denial; UI hiding is not authorization.

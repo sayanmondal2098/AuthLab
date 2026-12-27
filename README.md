@@ -4,9 +4,9 @@ Sayan Mondal's self-hostable identity and access management project for personal
 applications and cybersecurity research.
 
 **Foundation only.** The React landing page and Express API run locally with
-PostgreSQL. There are no accounts, sessions, tenant boundaries, permissions,
-OAuth/OIDC flows or SAML endpoints yet. Do not use this build to protect data
-or services.
+PostgreSQL. The database enforces tenant and application scope. Authentication,
+authorization decisions, OAuth/OIDC and SAML flows are still pending. Do not
+use this build to protect data or services.
 
 ## Run the full stack
 
@@ -14,6 +14,7 @@ Install Node.js 24 with npm and Docker with Compose v2. From the repository root
 
 ```sh
 npm run compose -- up --build --wait
+npm run test:db
 npm run test:integration
 ```
 
@@ -59,6 +60,13 @@ Never put credentials in Git, browser variables or logs.
 | `npm start` | Run the compiled API with process environment settings |
 | `npm run probe` | Run the [SDK example](examples/check.ts) against the local API |
 | `npm run generate` | Refresh Prisma after changing the [schema](database/schema.prisma) |
+
+## Database
+
+Compose applies versioned migrations before starting the API. Run
+`npm run db:seed` for synthetic local data. See the [database guide](docs/DATABASE.md),
+[Mermaid diagrams](docs/ERD.md) and [Neon initialization steps](docs/NEON.md).
+Cloud migrations require a separate, explicitly supplied direct owner URL.
 
 ## Design and next steps
 

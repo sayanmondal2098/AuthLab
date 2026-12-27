@@ -6,7 +6,8 @@
   API contracts in packages and update contract tests with endpoint changes.
 - Use npm ci, npm test and npm run build from the root. For integration
   changes run npm run compose -- up --build --wait, npm run test:integration
-  and npm run compose -- down. Preserve local volumes unless removal is approved.
+  and npm run compose -- down. For schema changes also run npm run db:validate
+  and npm run test:db while Compose is running. Preserve local volumes unless removal is approved.
 - Use isolated local or ephemeral data. Never read production secrets into
   tests or commit credentials, connection strings, signing material, generated
   clients or environment files containing real values. Keep secrets out of

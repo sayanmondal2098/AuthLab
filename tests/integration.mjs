@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+const webPort = Number(process.env.TEST_WEB_PORT ?? 5173);
+const apiPort = Number(process.env.TEST_API_PORT ?? 3001);
+
 test("landing page is served locally", async () => {
-  const response = await fetch("http://127.0.0.1:5173/", { redirect: "error" });
+  const response = await fetch(`http://127.0.0.1:${webPort}/`, { redirect: "error" });
   assert.equal(response.status, 200);
   assert.match(await response.text(), /id="root"/);
 });
 
-for (const port of [3001, 5173]) {
+for (const port of [apiPort, webPort]) {
   for (const [path, status] of [["health", "ok"], ["ready", "ready"]]) {
     test(`GET /api/${path} on port ${port}`, async () => {
       const response = await fetch(`http://127.0.0.1:${port}/api/${path}`, {

@@ -1,5 +1,7 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../generated/client.js";
+import { withScope, type Scope } from "./scope.js";
+import type { Prisma } from "../generated/client.js";
 import type { Config } from "./config.js";
 
 export interface Database {
@@ -7,13 +9,17 @@ export interface Database {
   close(): Promise<void>;
 }
 
-export function createDatabase(config: Config): Database | undefined {
+export interface Store extends Database {
+  scoped<T>(scope: Scope, operation: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T>;
+}
+
+export function createDatabase(config: Config): Store | undefined {
   if (!config.DATABASE_URL && !config.LOCAL_DB_PASSWORD) return undefined;
 
   const adapter = new PrismaPg({
     ...(config.DATABASE_URL
       ? { connectionString: config.DATABASE_URL }
-      : { host: "db", port: 5432, user: "authlab", database: "authlab",
+      : { host: "db", port: 5432, user: "authlab_runtime", database: "authlab",
           password: config.LOCAL_DB_PASSWORD }),
     max: 3,
     connectionTimeoutMillis: 4000,
@@ -22,6 +28,7 @@ export function createDatabase(config: Config): Database | undefined {
   });
   const prisma = new PrismaClient({ adapter, log: [] });
   return {
+    scoped: (scope, operation) => withScope(prisma, scope, operation),
     async check() { await prisma.$queryRaw`SELECT 1`; },
     close: () => prisma.$disconnect(),
   };

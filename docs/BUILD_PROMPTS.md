@@ -4,9 +4,9 @@ Use one increment per reviewable pull request. Preserve the zero-spend
 constraint; do not deploy, connect external services, use real credentials,
 or change permissions or billing without explicit approval. Use local or
 ephemeral test dependencies and never commit secrets. Update documentation and
-run focused tests for each increment. The foundation includes CI and database connectivity. IAM and deployment remain pending.
+run focused tests for each increment. The database foundation is implemented. Authentication, policy enforcement and deployment remain pending.
 
-## 1. Data model and tenant isolation
+## 1. Data model and tenant isolation (implemented at the database layer)
 
 **Prompt:** Add a minimal PostgreSQL/Prisma schema and migrations for tenants
 and tenant-owned users, with a small data-access layer. Enforce tenant scope

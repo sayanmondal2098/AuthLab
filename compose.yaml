@@ -12,18 +12,29 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
+  migrate:
+    build:
+      context: .
+      target: build
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["node", "--import", "tsx", "database/local.mjs", "init"]
+    environment:
+      AUTHLAB_LOCAL_PASSWORD: ${AUTHLAB_LOCAL_PASSWORD:?Use npm run compose}
+      AUTHLAB_RUNTIME_PASSWORD: ${AUTHLAB_RUNTIME_PASSWORD:?Use npm run compose}
   api:
     build:
       context: .
       target: api
     depends_on:
-      db:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     environment:
       NODE_ENV: development
       HOST: 0.0.0.0
       PORT: "3001"
-      LOCAL_DB_PASSWORD: ${AUTHLAB_LOCAL_PASSWORD:?Use npm run compose}
+      LOCAL_DB_PASSWORD: ${AUTHLAB_RUNTIME_PASSWORD:?Use npm run compose}
     ports:
       - "127.0.0.1:3001:3001"
     healthcheck:

@@ -18,7 +18,8 @@ settings to run a test.
 | LOCAL_DB_PASSWORD | Compose only, mutually exclusive with DATABASE_URL |
 
 The development proxy expects port 3001. Use the default for integration
-tests. The Compose wrapper supplies its own environment file. Avoid printing
+tests or use TEST_WEB_PORT and TEST_API_PORT with a matching proxy.
+The Compose wrapper supplies its own environment file. Avoid printing
 resolved Compose configuration because it includes the generated password.
 The development database user is for isolated local work only. For a future
 Neon deployment use verified TLS, a least-privilege runtime role and separate
@@ -28,7 +29,9 @@ migration credentials. Do not use production credentials for development.
 
 - CI installs the lockfile, runs tests and builds, then starts Compose to
   exercise the page and both probes. It removes only the runner's test volume.
-- The schema has no IAM tables or migrations. Connectivity is checked on
+- The [database guide](DATABASE.md) covers migrations and restricted roles.
+  [Neon setup](NEON.md) uses AUTHLAB_MIGRATION_URL only in an operator shell.
+  Connectivity is checked on
   demand. The connection and query timeouts are four seconds each. A slow
   database wake-up can yield a temporary 503. Retry after the database wakes.
 - Logs include generated request IDs, route templates, response status and

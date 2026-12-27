@@ -18,6 +18,11 @@
     "start": "node backend/dist/server.js",
     "compose": "node infra/compose.mjs",
     "test:integration": "node --test tests/integration.mjs",
+    "db:deploy": "prisma migrate deploy --config database/prisma.config.ts",
+    "db:status": "prisma migrate status --config database/prisma.config.ts",
+    "db:validate": "prisma validate --schema database/schema.prisma",
+    "db:seed": "npm run compose -- run --rm migrate node --import tsx database/local.mjs seed",
+    "test:db": "npm run compose -- run --rm migrate node --import tsx database/local.mjs test",
     "probe": "tsx examples/check.ts"
   },
   "devDependencies": {

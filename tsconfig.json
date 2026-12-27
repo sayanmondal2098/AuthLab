@@ -6,5 +6,5 @@
     "module": "NodeNext",
     "skipLibCheck": true
   },
-  "include": ["sdk/**/*.ts", "examples/**/*.ts", "backend/src/**/*.ts"]
+  "include": ["database/*.ts", "sdk/**/*.ts", "examples/**/*.ts", "backend/src/**/*.ts"]
 }

@@ -21,6 +21,12 @@ backend/src/generated/
 !frontend/src/**
 !database/
 !database/schema.prisma
+!database/*.ts
+!database/*.mjs
+!database/runtime.sql
+!database/migrations/**
+!tests/
+!tests/database.mjs
 !infra/
 !infra/nginx.conf
 **/.env*

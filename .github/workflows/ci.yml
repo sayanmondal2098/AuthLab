@@ -15,9 +15,11 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm run db:validate
       - run: npm test
       - run: npm run build
       - run: npm run compose -- up --build --wait --wait-timeout 120
+      - run: npm run test:db
       - run: npm run test:integration
       - if: always()
         run: npm run compose -- down -v

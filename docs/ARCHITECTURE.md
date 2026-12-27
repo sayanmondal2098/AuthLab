@@ -25,10 +25,10 @@ filesystem.
 | --- | --- |
 | frontend | React, Vite and Tailwind UI |
 | backend | Express application, runtime lifecycle, platform modules and unit tests |
-| database | PostgreSQL schema and future migrations |
+| database | PostgreSQL schema, versioned migrations, grants and local fixtures |
 | packages | Shared OpenAPI 3.1 specification |
 | sdk, examples | TypeScript probe client and runnable usage |
-| tests | Black-box HTTP checks against local services |
+| tests | HTTP checks and isolated PostgreSQL integration tests |
 | infra | Compose helper and nginx development proxy |
 | .github/workflows | Read-only GitHub Actions validation |
 
@@ -58,7 +58,7 @@ secret in a frontend build. No publishing workflow is enabled.
 
 ## Future identity boundaries
 
-Add tenant-scoped data access and isolation tests before handling identities.
+Use the [scoped transaction API](DATABASE.md) for all identity operations.
 Design server-side sessions, revocation and least-privilege authorization
 before administration features. Persist shared security state in PostgreSQL.
 Select maintained protocol libraries according to role, for example
