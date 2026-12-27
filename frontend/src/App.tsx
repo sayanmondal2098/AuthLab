@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Activity, AppWindow, ArrowDownUp, ArrowRight, BookOpen, Boxes, Braces, Check,
-  ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardList, Database,
+  ChevronLeft, ChevronRight, CircleHelp, ClipboardList, Database,
   Fingerprint, GitBranch, Globe2, KeyRound, LayoutDashboard, LockKeyhole, Menu,
   Moon, Network, RefreshCw, Search, Settings2, Shield, ShieldAlert, ShieldCheck,
   Sun, Users, UsersRound, X, type LucideIcon,
@@ -107,7 +107,6 @@ function App() {
         <div className="workspace-box">
           <div className="workspace-icon"><Boxes size={18} /></div>
           <div><strong>AuthLab console</strong><small>Foundation workspace</small></div>
-          <ChevronDown size={15} aria-hidden="true" />
         </div>
         <nav className="nav-list" aria-label="Sections">
           {sections.map((section, index) => {
