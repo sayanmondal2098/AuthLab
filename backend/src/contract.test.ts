@@ -2,9 +2,24 @@ import { readFileSync } from "node:fs";
 import request from "supertest";
 import { it, expect } from "vitest";
 import { parse } from "yaml";
+import { operations } from "./iam/index.js";
+import { base, empty } from "./iam/routes.js";
 import { createApp } from "./app.js";
 
 const contract = parse(readFileSync(new URL("../../packages/openapi.yaml", import.meta.url), "utf8"));
+it("requires a session for every documented administrative operation", async () => {
+  const app = createApp();
+  for (const route of operations) {
+    const path = (base + route.path).replace(/:(\w+)/g, "{$1}");
+    const spec = contract.paths[path][route.method];
+    expect(spec.operationId).toBe(route.operation);
+    expect(spec.security).toEqual([{ session: [] }]);
+    expect(!!spec.requestBody).toBe(route.schema !== empty);
+    const actual = path.replace(/\{\w+\}/g, "54a7089c-1025-4e17-806e-65b0b5636f20");
+    await request(app)[route.method](actual).expect(401);
+  }
+});
+
 const connected = createApp({ check: async () => {}, close: async () => {} });
 
 for (const [path, code, app] of [

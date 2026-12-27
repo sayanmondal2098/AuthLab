@@ -18,6 +18,7 @@
     "start": "node backend/dist/server.js",
     "compose": "node infra/compose.mjs",
     "test:integration": "node --test tests/integration.mjs",
+    "openapi": "tsx packages/generate-openapi.mjs",
     "db:deploy": "prisma migrate deploy --config database/prisma.config.ts",
     "db:status": "prisma migrate status --config database/prisma.config.ts",
     "db:validate": "prisma validate --schema database/schema.prisma",

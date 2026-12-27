@@ -1,0 +1,169 @@
+# Identity management and authorization
+
+AuthLab exposes a JSON administrative API. All 36 operations require a bearer
+session, a live membership, a matching operator duty and a direct system role
+grant in the selected application. The [OpenAPI contract](../packages/openapi.yaml)
+lists methods, request bodies and responses. Run `npm run openapi` after changing
+route metadata or validation. The two public probes remain anonymous.
+
+## Scope and duties
+
+Use the following base path with UUIDs.
+
+```text
+/api/admin/tenants/{tenantId}/applications/{applicationId}
+```
+
+Each tenant can have one platform application. Its roles govern platform
+resources within that tenant. Ordinary applications each have independent
+roles, memberships in those roles, policies and permissions. Platform roles
+do not implicitly grant access to application data. A role with the same
+name in another application has no effect. Groups and users are tenant-wide.
+
+| Operator duty | Required system permission | Authority |
+| --- | --- | --- |
+| IDENTITY | iam.identity | Manage ordinary users, profiles, status and credentials in the platform. Inspect and revoke sessions only in the authenticated scope. |
+| ACCESS | iam.access | Manage groups and members in the platform. Manage custom roles, grants, permissions and policies in the authenticated scope. |
+| REVIEW | iam.review | Read effective permissions and simulate decisions in the authenticated scope. |
+
+Operators are separate accounts with one duty each. Provision them offline
+and give different people responsibility for incompatible duties. APIs cannot
+convert a normal user into an operator, change system roles, assign reserved
+permissions or reset operator passwords. An operator cannot acquire custom
+permissions through the ordinary user or group APIs. Protect the privileged
+provisioning connection independently from the API.
+
+## Obtain a short-lived operator session
+
+Apply the [database migrations](DATABASE.md) first. Use a dedicated isolated
+development database, a pre-existing tenant and a privileged operator-only
+connection. Never pass a database URL on the command line. Use a separate
+restricted API connection as described in [database operations](DATABASE.md).
+The CLI never loads the root environment file.
+
+Pick a new UUID for the platform once and keep it for this tenant. For a
+regular application, use its existing ID and the final argument
+`application`. For each operator, pick a fresh user UUID and retain it for
+later issuance. Reuse requires the same tenant and duty. The script writes
+an audit record and a 15-minute opaque session. It refuses direct terminal
+output. Capture the token in memory and never print or commit it.
+
+Example for an isolated local database in PowerShell 7.1 or newer:
+
+```powershell
+$tenant = Read-Host "Existing tenant UUID"
+$platform = Read-Host "Platform UUID"
+$operator = Read-Host "Identity operator UUID"
+try {
+  $env:AUTHLAB_OPERATOR_URL = Read-Host "Isolated operator connection" -MaskInput
+  $token = node --import tsx database/operator.ts $tenant $platform IDENTITY $operator platform
+  if ($LASTEXITCODE -ne 0) { throw "Session issuance failed" }
+} finally {
+  Remove-Item Env:AUTHLAB_OPERATOR_URL -ErrorAction SilentlyContinue
+}
+$base = "http://127.0.0.1:3001/api/admin/tenants/$tenant/applications/$platform"
+try {
+  Invoke-RestMethod -Uri "$base/users" -Headers @{ Authorization = "Bearer $token" }
+} finally {
+  Remove-Variable token -ErrorAction SilentlyContinue
+}
+```
+
+This example assumes a host-accessible development database. Compose keeps
+PostgreSQL on its private network. The automated integration suite provisions
+its own transient actors inside the test runner. For non-loopback deployments
+require TLS. The token is accepted only in the Authorization header. To
+invalidate operator access early, a trusted database operator can revoke the
+session or suspend the membership. Operator issuance is separate from
+interactive end-user sign-in, which remains unimplemented.
+
+## Administrative operations
+
+Bodies are strict JSON objects up to 16 KiB. Success returns HTTP 200 with
+a data property. Errors contain an error code and request ID. Invalid or
+expired sessions return 401. Wrong duties and protected targets return 403.
+Scoped lookups can return 404. Duplicate keys, dependencies and invalid role
+ordering return 409. Only send a request body where OpenAPI specifies one.
+
+| Operation | Route relative to the base |
+| --- | --- |
+| List, create, read, change email or activate/deactivate | GET or POST /users, GET or PATCH /users/{userId} |
+| Set display name and optional locale | PUT /users/{userId}/profile |
+| Replace password | POST /users/{userId}/reset-password |
+| List or revoke active sessions | GET or DELETE /users/{userId}/sessions, DELETE /users/{userId}/sessions/{sessionId} |
+| Create, list, rename or delete a group | POST or GET /groups, PATCH or DELETE /groups/{groupId} |
+| Add or remove a group member | PUT or DELETE /groups/{groupId}/members/{userId} |
+| Create, list, update or delete roles | POST or GET /roles, PATCH or DELETE /roles/{roleId} |
+| Define or list permissions | POST or GET /permissions |
+| Link permissions or inherited roles | PUT or DELETE /roles/{roleId}/permissions/{permissionId} or /roles/{roleId}/children/{childId} |
+| Grant or remove a role | PUT or DELETE /users/{userId}/roles/{roleId} or /groups/{groupId}/roles/{roleId} |
+| Grant or revoke a timed role | POST /users/{userId}/temporary-roles, DELETE /users/{userId}/temporary-roles/{assignmentId} |
+| Create, list or delete application policies | POST or GET /policies, DELETE /policies/{policyId} |
+| Inspect or simulate | GET /users/{userId}/effective-permissions, POST /simulate |
+
+Create a user with an email and optional profile. Creation adds a tenant
+membership. PATCH accepts email and/or active. A password reset accepts
+a password of 15 to 256 characters, replaces the active scrypt credential
+and increments the user's session version. Email updates and deactivation
+also advance that version across applications. Reactivation never restores
+old sessions. Password resets run one hash per process at a time. Under
+contention retry a 429 later. Session listings omit digests. A session ID
+can be revoked only under its actual user and application.
+
+## Permission decisions
+
+1. Register a resource and action, for example invoice and read. Bind the
+   resulting invoice.read permission to a role. The iam namespace is reserved.
+2. Grant roles to users or tenant groups. Temporary grants use UTC ISO
+   timestamps with an inclusive start and exclusive expiry. Revoked and
+   inactive grants do not contribute. A parent inherits its children's
+   permissions transitively. Assign the parent a higher numeric rank first.
+   Database constraints reject cycles even under concurrent changes.
+3. Set the same conflictSet on mutually exclusive roles. A direct grant
+   causing a conflict is rejected. Timed grants are checked at their start.
+   Later overlaps, inherited conflicts and group changes deny all custom
+   permissions at evaluation time until resolved. Remove assignments and
+   hierarchy edges before deleting roles. Remove members and role links
+   before deleting groups.
+4. A permission needs an RBAC grant. An enabled ALLOW policy further restricts
+   it to matching subjects and resources. Conditions within one policy use
+   AND. Multiple ALLOW rules use OR. Any matching DENY wins. Unknown fields
+   and missing required attributes fail closed. Empty conditions match all.
+   Application policies accept subjectId, groupId, locale, resourceId,
+   classification and owner. System permission policies are operator-managed.
+5. Use the internal [requirePermission guard](../backend/src/iam/security.ts)
+   inside the scoped transaction that performs an application operation.
+   Derive resource attributes from trusted backend state. The guard validates
+   the session and returns its membership ID or throws. Never use a simulated
+   decision, caller-supplied resource owner or client visibility as authority.
+
+For example, the REVIEW operator can send a hypothetical decision to
+POST /simulate with this shape. Replace both illustrative UUIDs with real
+development IDs. The subject comes from the database. The owner and
+classification are hypothetical. This endpoint changes no grants.
+
+```json
+{
+  "userId": "c72110d5-cc3d-4103-b946-91c7a3b14c90",
+  "resource": "invoice",
+  "action": "read",
+  "attributes": {
+    "ownerId": "c72110d5-cc3d-4103-b946-91c7a3b14c90",
+    "classification": "internal"
+  }
+}
+```
+
+Effective-permissions queries omit resource attributes, so a conditional
+permission requiring them fails closed. Simulation returns allowed and
+conflict. Both use the same engine as application enforcement.
+
+## Verification and limits
+
+Run npm test, npm run build, and the [isolated PostgreSQL suite](DATABASE.md).
+The [HTTP tests](../tests/iam.mjs) exercise direct API calls using separate
+actors. Successful mutations and audit writes share one transaction.
+Tenant-scoped advisory locks serialize authorization with administrative
+changes. This favors correctness at low volume. Large role graphs, unpaginated
+lists, lock contention, login throttling, recovery workflows, denial auditing,
+MFA and independent security review need work before production use.

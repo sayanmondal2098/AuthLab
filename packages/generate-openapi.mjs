@@ -1,0 +1,71 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { parse, stringify } from "yaml";
+import { z } from "zod";
+import { operations } from "../backend/src/iam/index.ts";
+import { base, empty } from "../backend/src/iam/routes.ts";
+
+const file = new URL("./openapi.yaml", import.meta.url);
+const spec = parse(readFileSync(file, "utf8"));
+spec.info = { title: "AuthLab API", version: "0.2.0" };
+spec.paths = Object.fromEntries(Object.entries(spec.paths).filter(([p]) => !p.startsWith("/api/admin/")));
+spec.components.securitySchemes = {
+  session: { type: "http", scheme: "bearer", bearerFormat: "Opaque", description: "Operator session bound to tenant and application." },
+};
+spec.components.parameters = {};
+const reference = (kind, key) => ({ $ref: "#/components/" + kind + "/" + key });
+const object = properties => ({ type: "object", required: Object.keys(properties), properties });
+const string = { type: "string" };
+const boolean = { type: "boolean" };
+const uuid = { type: "string", format: "uuid" };
+const date = { type: "string", format: "date-time" };
+const array = items => ({ type: "array", items });
+const output = {
+  Record: { type: "object", additionalProperties: true },
+  Records: array({ type: "object", additionalProperties: true }),
+  User: object({ id: uuid, email: string, disabledAt: { type: ["string","null"], format: "date-time" },
+    userProfile: { type: ["object", "null"] } }),
+  Sessions: array(object({ id: uuid, createdAt: date, expiresAt: date })),
+  Permissions: object({ permissions: array(string), conflict: boolean }),
+  Decision: object({ allowed: boolean, conflict: boolean }),
+  Reset: object({ reset: boolean }),
+  Count: object({ count: { type: "integer" } }),
+};
+output.Users = array(output.User);
+function response(description, schema) {
+  return { description, content: { "application/json": { schema } } };
+}
+for (const [key, schema] of Object.entries(output)) {
+  spec.components.responses[key] = response("Operation succeeded", object({ data: schema }));
+}
+spec.components.responses.AdminError = response(
+  "Invalid input (400), invalid session (401), forbidden (403), missing target (404), conflict (409), invalid body (413/415), busy (429), internal failure (500) or unavailable (503).",
+  object({ error: string, requestId: uuid }),
+);
+for (const r of operations) {
+  const params = [];
+  const path = (base + r.path).replace(/:(\w+)/g, (_, name) => {
+    spec.components.parameters[name] = { in: "path", name, required: true, schema: uuid };
+    params.push(reference("parameters", name));
+    return "{" + name + "}";
+  });
+  const key = ({
+    listUsers: "Users", createUser: "User", getUser: "User", updateUser: "User",
+    listSessions: "Sessions", resetPassword: "Reset", revokeAppSessions: "Count",
+    effectivePermissions: "Permissions", simulate: "Decision",
+  })[r.operation] ?? (r.operation.startsWith("list") ? "Records" : "Record");
+  const item = spec.paths[path] ??= { parameters: params };
+  const op = item[r.method] = {
+    operationId: r.operation, tags: [r.duty], security: [{ session: [] }],
+    summary: r.operation.replace(/[A-Z]/g, x => " " + x.toLowerCase()),
+    description: "Requires iam." + r.duty.toLowerCase() + (r.platform ? " in the tenant platform." : " in this scope."),
+    responses: { 200: reference("responses", key), default: reference("responses", "AdminError") },
+  };
+  if (r.schema !== empty) {
+    const { $schema, ...schema } = z.toJSONSchema(r.schema, { io: "input" });
+    if (r.operation === "resetPassword") schema.properties.password.writeOnly = true;
+    if (r.method === "patch") schema.minProperties = 1;
+    op.requestBody = { required: true, content: { "application/json": { schema } } };
+  }
+}
+writeFileSync(file, stringify(spec, { aliasDuplicateObjects: false, lineWidth: 110 }));
+console.log("Documented", operations.length, "administrative operations");

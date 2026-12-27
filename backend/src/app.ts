@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import express, { type ErrorRequestHandler } from "express";
 import type { Logger } from "pino";
-import type { Database } from "./platform/database.js";
+import { operations } from "./iam/index.js";
+import { adminRouter, base } from "./iam/routes.js";
+import type { Database, Store } from "./platform/database.js";
 
 export function createApp(database?: Database, log?: Logger) {
   const app = express();
@@ -36,6 +38,8 @@ export function createApp(database?: Database, log?: Logger) {
     }
     res.status(503).json({ status: "unavailable" });
   });
+
+  app.use(base, adminRouter(operations, database && "scoped" in database ? database as Store : undefined));
 
   app.use((_req, res) => {
     res.status(404).json({ error: "not_found", requestId: res.locals.requestId });

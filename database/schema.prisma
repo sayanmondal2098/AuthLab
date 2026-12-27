@@ -44,7 +44,15 @@ model Tenant {
   recoveryCodes      RecoveryCode[]
 }
 
+enum OperatorDuty {
+  IDENTITY
+  ACCESS
+  REVIEW
+}
+
 model User {
+  operatorDuty     OperatorDuty?
+  sessionVersion   Int               @default(0)
   id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId         String            @db.Uuid
   email            String            @db.VarChar(320)
@@ -144,6 +152,7 @@ model GroupMembership {
 }
 
 model Application {
+  platform                 Boolean                   @default(false)
   serviceAccountRoles      ServiceAccountRole[]
   id                       String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId                 String                    @db.Uuid
@@ -195,6 +204,8 @@ model ServiceAccount {
 }
 
 model Role {
+  system                   Boolean                   @default(false)
+  conflictSet              String?
   serviceAccountRoles      ServiceAccountRole[]
   id                       String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId                 String                    @db.Uuid
@@ -461,6 +472,7 @@ model SigningKeyMetadata {
 }
 
 model Session {
+  userVersion   Int              @default(0)
   id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId      String           @db.Uuid
   applicationId String           @db.Uuid

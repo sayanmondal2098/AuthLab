@@ -27,6 +27,7 @@ backend/src/generated/
 !database/migrations/**
 !tests/
 !tests/database.mjs
+!tests/iam.mjs
 !infra/
 !infra/nginx.conf
 **/.env*

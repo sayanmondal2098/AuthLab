@@ -6,6 +6,7 @@ import pg from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../backend/src/generated/client.ts";
 import { seed } from "./seed.ts";
+import { verifyIam } from "../tests/iam.mjs";
 import { verify } from "../tests/database.mjs";
 
 const command = process.argv[2];
@@ -72,6 +73,7 @@ try {
     if (testing) {
       await seed(owner);
       await verify({ fixtures, owner, runtime });
+      await verifyIam({ fixtures, owner, runtime });
     }
   }
   console.log("Local database " + command + " complete");

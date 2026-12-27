@@ -1,49 +1,925 @@
 openapi: 3.1.0
 info:
-  title: AuthLab probes
-  version: 0.1.0
+  title: AuthLab API
+  version: 0.2.0
 paths:
   /api/health:
     get:
       operationId: health
       summary: Check API liveness without database access
       responses:
-        '200':
+        "200":
           description: Process responding
           content:
             application/json:
               schema:
                 type: object
-                required: [status]
+                required:
+                  - status
                 properties:
-                  status: { type: string, const: ok }
-        '500':
-          $ref: '#/components/responses/InternalError'
+                  status:
+                    type: string
+                    const: ok
+        "500":
+          $ref: "#/components/responses/InternalError"
   /api/ready:
     get:
       operationId: ready
       summary: Check PostgreSQL connectivity
       responses:
-        '200':
+        "200":
           description: Database responded
           content:
             application/json:
               schema:
                 type: object
-                required: [status]
+                required:
+                  - status
                 properties:
-                  status: { type: string, const: ready }
-        '503':
+                  status:
+                    type: string
+                    const: ready
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
           description: Database unconfigured or unavailable
           content:
             application/json:
               schema:
                 type: object
-                required: [status]
+                required:
+                  - status
                 properties:
-                  status: { type: string, const: unavailable }
-        '500':
-          $ref: '#/components/responses/InternalError'
+                  status:
+                    type: string
+                    const: unavailable
+  /api/admin/tenants/{tenantId}/applications/{applicationId}/users:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+      - $ref: "#/components/parameters/applicationId"
+    get:
+      operationId: listUsers
+      tags:
+        - IDENTITY
+      security:
+        - session: []
+      summary: list users
+      description: Requires iam.identity in the tenant platform.
+      responses:
+        "200":
+          $ref: "#/components/responses/Users"
+        default:
+          $ref: "#/components/responses/AdminError"
+    post:
+      operationId: createUser
+      tags:
+        - IDENTITY
+      security:
+        - session: []
+      summary: create user
+      description: Requires iam.identity in the tenant platform.
+      responses:
+        "200":
+          $ref: "#/components/responses/User"
+        default:
+          $ref: "#/components/responses/AdminError"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  maxLength: 320
+                  format: email
+                  pattern: ^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$
+                profile:
+                  type: object
+                  properties:
+                    displayName:
+                      type: string
+                      minLength: 1
+                      maxLength: 100
+                    locale:
+                      anyOf:
+                        - type: string
+                          minLength: 1
+                          maxLength: 100
+                        - type: "null"
+                  required:
+                    - displayName
+                  additionalProperties: false
+              required:
+                - email
+              additionalProperties: false
+  /api/admin/tenants/{tenantId}/applications/{applicationId}/users/{userId}:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+      - $ref: "#/components/parameters/applicationId"
+      - $ref: "#/components/parameters/userId"
+    get:
+      operationId: getUser
+      tags:
+        - IDENTITY
+      security:
+        - session: []
+      summary: get user
+      description: Requires iam.identity in the tenant platform.
+      responses:
+        "200":
+          $ref: "#/components/responses/User"
+        default:
+          $ref: "#/components/responses/AdminError"
+    patch:
+      operationId: updateUser
+      tags:
+        - IDENTITY
+      security:
+        - session: []
+      summary: update user
+      description: Requires iam.identity in the tenant platform.
+      responses:
+        "200":
+          $ref: "#/components/responses/User"
+        default:
+          $ref: "#/components/responses/AdminError"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  maxLength: 320
+                  format: email
+                  pattern: ^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$
+                active:
+                  type: boolean
+              additionalProperties: false
+              minProperties: 1
+  /api/admin/tenants/{tenantId}/applications/{applicationId}/users/{userId}/profile:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+      - $ref: "#/components/parameters/applicationId"
+      - $ref: "#/components/parameters/userId"
+    put:
+      operationId: setProfile
+      tags:
+        - IDENTITY
+      security:
+        - session: []
+      summary: set profile
+      description: Requires iam.identity in the tenant platform.
+      responses:
+        "200":
+          $ref: "#/components/responses/Record"
+        default:
+          $ref: "#/components/responses/AdminError"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                displayName:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                locale:
+                  anyOf:
+                    - type: string
+                      minLength: 1
+                      maxLength: 100
+                    - type: "null"
+              required:
+                - displayName
+              additionalProperties: false
+  /api/admin/tenants/{tenantId}/applications/{applicationId}/users/{userId}/reset-password:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+      - $ref: "#/components/parameters/applicationId"
+      - $ref: "#/components/parameters/userId"
+    post:
+      operationId: resetPassword
+      tags:
+        - IDENTITY
+      security:
+        - session: []
+      summary: reset password
+      description: Requires iam.identity in the tenant platform.
+      responses:
+        "200":
+          $ref: "#/components/responses/Reset"
+        default:
+          $ref: "#/components/responses/AdminError"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password:
+                  type: string
+                  minLength: 15
+                  maxLength: 256
+                  writeOnly: true
+              required:
+                - password
+              additionalProperties: false
+  /api/admin/tenants/{tenantId}/applications/{applicationId}/users/{userId}/sessions:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+      - $ref: "#/components/parameters/applicationId"
+      - $ref: "#/components/parameters/userId"
+    get:
+      operationId: listSessions
+      tags:
+        - IDENTITY
+      security:
+        - session: []
+      summary: list sessions
+      description: Requires iam.identity in this scope.
+      responses:
+        "200":
+          $ref: "#/components/responses/Sessions"
+        default:
+          $ref: "#/components/responses/AdminError"
+    delete:
+      operationId: revokeAppSessions
+      tags:
+        - IDENTITY
+      security:
+        - session: []
+      summary: revoke app sessions
+      description: Requires iam.identity in this scope.
+      responses:
+        "200":
+          $ref: "#/components/responses/Count"
+        default:
+          $ref: "#/components/responses/AdminError"
+  /api/admin/tenants/{tenantId}/applications/{applicationId}/users/{userId}/sessions/{sessionId}:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+      - $ref: "#/components/parameters/applicationId"
+      - $ref: "#/components/parameters/userId"
+      - $ref: "#/components/parameters/sessionId"
+    delete:
+      operationId: revokeSession
+      tags:
+        - IDENTITY
+      security:
+        - session: []
+      summary: revoke session
+      description: Requires iam.identity in this scope.
+      responses:
+        "200":
+          $ref: "#/components/responses/Record"
+        default:
+          $ref: "#/components/responses/AdminError"
+  /api/admin/tenants/{tenantId}/applications/{applicationId}/groups:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+      - $ref: "#/components/parameters/applicationId"
+    get:
+      operationId: listGroups
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: list groups
+      description: Requires iam.access in the tenant platform.
+      responses:
+        "200":
+          $ref: "#/components/responses/Records"
+        default:
+          $ref: "#/components/responses/AdminError"
+    post:
+      operationId: createGroup
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: create group
+      description: Requires iam.access in the tenant platform.
+      responses:
+        "200":
+          $ref: "#/components/responses/Record"
+        default:
+          $ref: "#/components/responses/AdminError"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+              required:
+                - name
+              additionalProperties: false
+  /api/admin/tenants/{tenantId}/applications/{applicationId}/groups/{groupId}:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+      - $ref: "#/components/parameters/applicationId"
+      - $ref: "#/components/parameters/groupId"
+    patch:
+      operationId: renameGroup
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: rename group
+      description: Requires iam.access in the tenant platform.
+      responses:
+        "200":
+          $ref: "#/components/responses/Record"
+        default:
+          $ref: "#/components/responses/AdminError"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+              required:
+                - name
+              additionalProperties: false
+              minProperties: 1
+    delete:
+      operationId: deleteGroup
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: delete group
+      description: Requires iam.access in the tenant platform.
+      responses:
+        "200":
+          $ref: "#/components/responses/Record"
+        default:
+          $ref: "#/components/responses/AdminError"
+  /api/admin/tenants/{tenantId}/applications/{applicationId}/groups/{groupId}/members/{userId}:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+      - $ref: "#/components/parameters/applicationId"
+      - $ref: "#/components/parameters/groupId"
+      - $ref: "#/components/parameters/userId"
+    put:
+      operationId: addMember
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: add member
+      description: Requires iam.access in the tenant platform.
+      responses:
+        "200":
+          $ref: "#/components/responses/Record"
+        default:
+          $ref: "#/components/responses/AdminError"
+    delete:
+      operationId: removeMember
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: remove member
+      description: Requires iam.access in the tenant platform.
+      responses:
+        "200":
+          $ref: "#/components/responses/Record"
+        default:
+          $ref: "#/components/responses/AdminError"
+  /api/admin/tenants/{tenantId}/applications/{applicationId}/roles:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+      - $ref: "#/components/parameters/applicationId"
+    get:
+      operationId: listRoles
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: list roles
+      description: Requires iam.access in this scope.
+      responses:
+        "200":
+          $ref: "#/components/responses/Records"
+        default:
+          $ref: "#/components/responses/AdminError"
+    post:
+      operationId: createRole
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: create role
+      description: Requires iam.access in this scope.
+      responses:
+        "200":
+          $ref: "#/components/responses/Record"
+        default:
+          $ref: "#/components/responses/AdminError"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                rank:
+                  type: integer
+                  minimum: 0
+                  maximum: 10000
+                conflictSet:
+                  anyOf:
+                    - type: string
+                      minLength: 1
+                      maxLength: 100
+                    - type: "null"
+              required:
+                - name
+              additionalProperties: false
+  /api/admin/tenants/{tenantId}/applications/{applicationId}/roles/{roleId}:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+      - $ref: "#/components/parameters/applicationId"
+      - $ref: "#/components/parameters/roleId"
+    patch:
+      operationId: updateRole
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: update role
+      description: Requires iam.access in this scope.
+      responses:
+        "200":
+          $ref: "#/components/responses/Record"
+        default:
+          $ref: "#/components/responses/AdminError"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                rank:
+                  type: integer
+                  minimum: 0
+                  maximum: 10000
+                conflictSet:
+                  anyOf:
+                    - type: string
+                      minLength: 1
+                      maxLength: 100
+                    - type: "null"
+              additionalProperties: false
+              minProperties: 1
+    delete:
+      operationId: deleteRole
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: delete role
+      description: Requires iam.access in this scope.
+      responses:
+        "200":
+          $ref: "#/components/responses/Record"
+        default:
+          $ref: "#/components/responses/AdminError"
+  /api/admin/tenants/{tenantId}/applications/{applicationId}/permissions:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+      - $ref: "#/components/parameters/applicationId"
+    get:
+      operationId: listPermissions
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: list permissions
+      description: Requires iam.access in this scope.
+      responses:
+        "200":
+          $ref: "#/components/responses/Records"
+        default:
+          $ref: "#/components/responses/AdminError"
+    post:
+      operationId: createPermission
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: create permission
+      description: Requires iam.access in this scope.
+      responses:
+        "200":
+          $ref: "#/components/responses/Record"
+        default:
+          $ref: "#/components/responses/AdminError"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                resource:
+                  type: string
+                  pattern: ^[a-z][a-z0-9_-]{0,62}$
+                action:
+                  type: string
+                  pattern: ^[a-z][a-z0-9_-]{0,62}$
+              required:
+                - resource
+                - action
+              additionalProperties: false
+  /api/admin/tenants/{tenantId}/applications/{applicationId}/roles/{roleId}/permissions/{permissionId}:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+      - $ref: "#/components/parameters/applicationId"
+      - $ref: "#/components/parameters/roleId"
+      - $ref: "#/components/parameters/permissionId"
+    put:
+      operationId: linkPermission
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: link permission
+      description: Requires iam.access in this scope.
+      responses:
+        "200":
+          $ref: "#/components/responses/Record"
+        default:
+          $ref: "#/components/responses/AdminError"
+    delete:
+      operationId: unlinkPermission
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: unlink permission
+      description: Requires iam.access in this scope.
+      responses:
+        "200":
+          $ref: "#/components/responses/Record"
+        default:
+          $ref: "#/components/responses/AdminError"
+  /api/admin/tenants/{tenantId}/applications/{applicationId}/roles/{roleId}/children/{childId}:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+      - $ref: "#/components/parameters/applicationId"
+      - $ref: "#/components/parameters/roleId"
+      - $ref: "#/components/parameters/childId"
+    put:
+      operationId: inheritRole
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: inherit role
+      description: Requires iam.access in this scope.
+      responses:
+        "200":
+          $ref: "#/components/responses/Record"
+        default:
+          $ref: "#/components/responses/AdminError"
+    delete:
+      operationId: detachRole
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: detach role
+      description: Requires iam.access in this scope.
+      responses:
+        "200":
+          $ref: "#/components/responses/Record"
+        default:
+          $ref: "#/components/responses/AdminError"
+  /api/admin/tenants/{tenantId}/applications/{applicationId}/users/{userId}/roles/{roleId}:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+      - $ref: "#/components/parameters/applicationId"
+      - $ref: "#/components/parameters/userId"
+      - $ref: "#/components/parameters/roleId"
+    put:
+      operationId: assignRole
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: assign role
+      description: Requires iam.access in this scope.
+      responses:
+        "200":
+          $ref: "#/components/responses/Record"
+        default:
+          $ref: "#/components/responses/AdminError"
+    delete:
+      operationId: removeRole
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: remove role
+      description: Requires iam.access in this scope.
+      responses:
+        "200":
+          $ref: "#/components/responses/Record"
+        default:
+          $ref: "#/components/responses/AdminError"
+  /api/admin/tenants/{tenantId}/applications/{applicationId}/groups/{groupId}/roles/{roleId}:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+      - $ref: "#/components/parameters/applicationId"
+      - $ref: "#/components/parameters/groupId"
+      - $ref: "#/components/parameters/roleId"
+    put:
+      operationId: assignGroupRole
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: assign group role
+      description: Requires iam.access in this scope.
+      responses:
+        "200":
+          $ref: "#/components/responses/Record"
+        default:
+          $ref: "#/components/responses/AdminError"
+    delete:
+      operationId: removeGroupRole
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: remove group role
+      description: Requires iam.access in this scope.
+      responses:
+        "200":
+          $ref: "#/components/responses/Record"
+        default:
+          $ref: "#/components/responses/AdminError"
+  /api/admin/tenants/{tenantId}/applications/{applicationId}/users/{userId}/temporary-roles:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+      - $ref: "#/components/parameters/applicationId"
+      - $ref: "#/components/parameters/userId"
+    post:
+      operationId: grantTemporaryRole
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: grant temporary role
+      description: Requires iam.access in this scope.
+      responses:
+        "200":
+          $ref: "#/components/responses/Record"
+        default:
+          $ref: "#/components/responses/AdminError"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                roleId:
+                  type: string
+                  format: uuid
+                  pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+                startsAt:
+                  type: string
+                  format: date-time
+                  pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+                expiresAt:
+                  type: string
+                  format: date-time
+                  pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+              required:
+                - roleId
+                - expiresAt
+              additionalProperties: false
+  /api/admin/tenants/{tenantId}/applications/{applicationId}/users/{userId}/temporary-roles/{assignmentId}:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+      - $ref: "#/components/parameters/applicationId"
+      - $ref: "#/components/parameters/userId"
+      - $ref: "#/components/parameters/assignmentId"
+    delete:
+      operationId: revokeTemporaryRole
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: revoke temporary role
+      description: Requires iam.access in this scope.
+      responses:
+        "200":
+          $ref: "#/components/responses/Record"
+        default:
+          $ref: "#/components/responses/AdminError"
+  /api/admin/tenants/{tenantId}/applications/{applicationId}/policies:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+      - $ref: "#/components/parameters/applicationId"
+    get:
+      operationId: listPolicies
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: list policies
+      description: Requires iam.access in this scope.
+      responses:
+        "200":
+          $ref: "#/components/responses/Records"
+        default:
+          $ref: "#/components/responses/AdminError"
+    post:
+      operationId: createPolicy
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: create policy
+      description: Requires iam.access in this scope.
+      responses:
+        "200":
+          $ref: "#/components/responses/Record"
+        default:
+          $ref: "#/components/responses/AdminError"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                permissionId:
+                  type: string
+                  format: uuid
+                  pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+                effect:
+                  type: string
+                  enum:
+                    - ALLOW
+                    - DENY
+                conditions:
+                  type: object
+                  properties:
+                    subjectId:
+                      type: string
+                      format: uuid
+                      pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+                    groupId:
+                      type: string
+                      format: uuid
+                      pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+                    locale:
+                      type: string
+                      minLength: 1
+                      maxLength: 100
+                    resourceId:
+                      type: string
+                      format: uuid
+                      pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+                    owner:
+                      type: boolean
+                    classification:
+                      type: string
+                      minLength: 1
+                      maxLength: 100
+                  additionalProperties: false
+              required:
+                - name
+                - permissionId
+                - effect
+                - conditions
+              additionalProperties: false
+  /api/admin/tenants/{tenantId}/applications/{applicationId}/policies/{policyId}:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+      - $ref: "#/components/parameters/applicationId"
+      - $ref: "#/components/parameters/policyId"
+    delete:
+      operationId: deletePolicy
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: delete policy
+      description: Requires iam.access in this scope.
+      responses:
+        "200":
+          $ref: "#/components/responses/Record"
+        default:
+          $ref: "#/components/responses/AdminError"
+  /api/admin/tenants/{tenantId}/applications/{applicationId}/users/{userId}/effective-permissions:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+      - $ref: "#/components/parameters/applicationId"
+      - $ref: "#/components/parameters/userId"
+    get:
+      operationId: effectivePermissions
+      tags:
+        - REVIEW
+      security:
+        - session: []
+      summary: effective permissions
+      description: Requires iam.review in this scope.
+      responses:
+        "200":
+          $ref: "#/components/responses/Permissions"
+        default:
+          $ref: "#/components/responses/AdminError"
+  /api/admin/tenants/{tenantId}/applications/{applicationId}/simulate:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+      - $ref: "#/components/parameters/applicationId"
+    post:
+      operationId: simulate
+      tags:
+        - REVIEW
+      security:
+        - session: []
+      summary: simulate
+      description: Requires iam.review in this scope.
+      responses:
+        "200":
+          $ref: "#/components/responses/Decision"
+        default:
+          $ref: "#/components/responses/AdminError"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                resource:
+                  type: string
+                  pattern: ^[a-z][a-z0-9_-]{0,62}$
+                action:
+                  type: string
+                  pattern: ^[a-z][a-z0-9_-]{0,62}$
+                userId:
+                  type: string
+                  format: uuid
+                  pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+                attributes:
+                  type: object
+                  properties:
+                    resourceId:
+                      type: string
+                      format: uuid
+                      pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+                    ownerId:
+                      type: string
+                      format: uuid
+                      pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+                    classification:
+                      type: string
+                      minLength: 1
+                      maxLength: 100
+                  additionalProperties: false
+              required:
+                - resource
+                - action
+                - userId
+              additionalProperties: false
 components:
   responses:
     InternalError:
@@ -52,7 +928,295 @@ components:
         application/json:
           schema:
             type: object
-            required: [error, requestId]
+            required:
+              - error
+              - requestId
             properties:
-              error: { type: string, const: internal_error }
-              requestId: { type: string, format: uuid }
+              error:
+                type: string
+                const: internal_error
+              requestId:
+                type: string
+                format: uuid
+    Record:
+      description: Operation succeeded
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - data
+            properties:
+              data:
+                type: object
+                additionalProperties: true
+    Records:
+      description: Operation succeeded
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - data
+            properties:
+              data:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+    User:
+      description: Operation succeeded
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - data
+            properties:
+              data:
+                type: object
+                required:
+                  - id
+                  - email
+                  - disabledAt
+                  - userProfile
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  email:
+                    type: string
+                  disabledAt:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                  userProfile:
+                    type:
+                      - object
+                      - "null"
+    Sessions:
+      description: Operation succeeded
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - data
+            properties:
+              data:
+                type: array
+                items:
+                  type: object
+                  required:
+                    - id
+                    - createdAt
+                    - expiresAt
+                  properties:
+                    id:
+                      type: string
+                      format: uuid
+                    createdAt:
+                      type: string
+                      format: date-time
+                    expiresAt:
+                      type: string
+                      format: date-time
+    Permissions:
+      description: Operation succeeded
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - data
+            properties:
+              data:
+                type: object
+                required:
+                  - permissions
+                  - conflict
+                properties:
+                  permissions:
+                    type: array
+                    items:
+                      type: string
+                  conflict:
+                    type: boolean
+    Decision:
+      description: Operation succeeded
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - data
+            properties:
+              data:
+                type: object
+                required:
+                  - allowed
+                  - conflict
+                properties:
+                  allowed:
+                    type: boolean
+                  conflict:
+                    type: boolean
+    Reset:
+      description: Operation succeeded
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - data
+            properties:
+              data:
+                type: object
+                required:
+                  - reset
+                properties:
+                  reset:
+                    type: boolean
+    Count:
+      description: Operation succeeded
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - data
+            properties:
+              data:
+                type: object
+                required:
+                  - count
+                properties:
+                  count:
+                    type: integer
+    Users:
+      description: Operation succeeded
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - data
+            properties:
+              data:
+                type: array
+                items:
+                  type: object
+                  required:
+                    - id
+                    - email
+                    - disabledAt
+                    - userProfile
+                  properties:
+                    id:
+                      type: string
+                      format: uuid
+                    email:
+                      type: string
+                    disabledAt:
+                      type:
+                        - string
+                        - "null"
+                      format: date-time
+                    userProfile:
+                      type:
+                        - object
+                        - "null"
+    AdminError:
+      description: Invalid input (400), invalid session (401), forbidden (403), missing target (404), conflict
+        (409), invalid body (413/415), busy (429), internal failure (500) or unavailable (503).
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - error
+              - requestId
+            properties:
+              error:
+                type: string
+              requestId:
+                type: string
+                format: uuid
+  securitySchemes:
+    session:
+      type: http
+      scheme: bearer
+      bearerFormat: Opaque
+      description: Operator session bound to tenant and application.
+  parameters:
+    tenantId:
+      in: path
+      name: tenantId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    applicationId:
+      in: path
+      name: applicationId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    userId:
+      in: path
+      name: userId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    sessionId:
+      in: path
+      name: sessionId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    groupId:
+      in: path
+      name: groupId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    roleId:
+      in: path
+      name: roleId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    permissionId:
+      in: path
+      name: permissionId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    childId:
+      in: path
+      name: childId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    assignmentId:
+      in: path
+      name: assignmentId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    policyId:
+      in: path
+      name: policyId
+      required: true
+      schema:
+        type: string
+        format: uuid
