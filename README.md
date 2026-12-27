@@ -103,5 +103,9 @@ Run and Neon deployment. [Developer notes](docs/DEVELOPER_NOTES.md) cover
 configuration and limitations. [Next steps](docs/NEXT_STEPS.md) and
 [build prompts](docs/BUILD_PROMPTS.md) track the IAM work.
 
-GitHub Actions verifies changes without deploying. Keep the project at zero
-spend. No cloud deployment is included.
+The GitHub Pages workflow builds and publishes the frontend on pushes to
+`main`. In repository settings, choose **Pages > Build and deployment >
+Source > GitHub Actions**. The optional repository Actions variable
+`VITE_API_ORIGIN` must contain only a public canonical HTTPS API origin, not
+a secret. Pages does not host the API or database. No backend deployment is
+included; keep the project at zero spend.

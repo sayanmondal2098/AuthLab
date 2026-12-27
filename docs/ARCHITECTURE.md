@@ -32,7 +32,7 @@ filesystem.
 | sdk, examples | TypeScript probe client and runnable usage |
 | tests | HTTP checks and isolated PostgreSQL integration tests |
 | infra | Compose helper and nginx development proxy |
-| .github/workflows | Read-only GitHub Actions validation |
+| .github/workflows | GitHub Actions validation and frontend Pages publishing |
 
 ## Availability and scaling
 
@@ -57,8 +57,9 @@ paths support `/AuthLab/`. Pages cannot supply the local proxy. Set the public
 `VITE_API_ORIGIN` at build time to a canonical HTTPS origin for cross-origin
 probes. Only the anonymous probes allow cross-origin requests, with no
 credentials. Before adding protected browser API calls, review CORS, cookies
-and CSRF for the actual origins. Never embed a secret in a frontend build. No
-publishing workflow is enabled.
+and CSRF for the actual origins. Never embed a secret in a frontend build.
+The Pages workflow publishes only the frontend after its tests and build
+succeed; it does not deploy the API or database.
 
 ## Identity and authorization
 
