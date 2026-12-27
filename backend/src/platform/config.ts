@@ -7,6 +7,8 @@ const schema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3001),
   HOST: z.enum(["127.0.0.1", "0.0.0.0"]).optional(),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+  OIDC_TENANTS: z.string().min(1).optional(),
+  OIDC_TRUST_PROXY: z.enum(["true", "false"]).default("false"),
   ISSUER_BASE_URL: z.string().refine(value => {
     try {
       const url = new URL(value);

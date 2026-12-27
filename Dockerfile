@@ -7,7 +7,7 @@ COPY frontend/package.json frontend/
 COPY database/schema.prisma database/
 RUN npm ci --no-audit --no-fund
 COPY database/ database/
-COPY tests/database.mjs tests/iam.mjs tests/
+COPY tests/database.mjs tests/iam.mjs tests/oidc.mjs tests/
 COPY backend/ backend/
 COPY frontend/ frontend/
 COPY tsconfig.json ./

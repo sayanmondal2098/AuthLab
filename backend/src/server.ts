@@ -1,3 +1,4 @@
+import { issuerRouter } from "./oidc/setup.js";
 import pino from "pino";
 import { createApp } from "./app.js";
 import { ConfigError, readConfig } from "./platform/config.js";
@@ -5,11 +6,12 @@ import { createDatabase } from "./platform/database.js";
 
 const log = pino({ base: { service: "authlab" } });
 
-function start() {
+async function start() {
   const config = readConfig(process.env);
   log.level = config.LOG_LEVEL;
   const database = createDatabase(config);
-  const server = createApp(database, log).listen(config.PORT, config.HOST, () => {
+  const issuers = await issuerRouter(config, database, process.env);
+  const server = createApp(database, log, issuers).listen(config.PORT, config.HOST, () => {
     log.info({ port: config.PORT, databaseConfigured: !!database }, "listening");
   });
   server.on("error", () => {
@@ -33,7 +35,7 @@ function start() {
 }
 
 try {
-  start();
+  await start();
 } catch (error) {
   log.fatal(error instanceof ConfigError
     ? error.message : "startup failed");

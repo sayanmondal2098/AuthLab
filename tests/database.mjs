@@ -16,7 +16,7 @@ export async function verify({ fixtures, owner, runtime }) {
   const tables = await owner.$queryRaw`
     SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class
     WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND relname != '_prisma_migrations'`;
-  assert.equal(tables.length, 31);
+  assert.equal(tables.length, 32);
   assert.ok(tables.every(t => t.relrowsecurity && t.relforcerowsecurity));
   assert.equal(await owner.user.count(), 2);
   assert.equal(await owner.role.count(), 4);

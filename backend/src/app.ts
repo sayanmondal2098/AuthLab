@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import express, { type ErrorRequestHandler } from "express";
+import express, { type Router, type ErrorRequestHandler } from "express";
 import type { Logger } from "pino";
 import { operations } from "./iam/index.js";
 import { adminRouter, base } from "./iam/routes.js";
 import type { Database, Store } from "./platform/database.js";
 
-export function createApp(database?: Database, log?: Logger) {
+export function createApp(database?: Database, log?: Logger, issuers?: Router) {
   const app = express();
   app.disable("x-powered-by");
   app.use((req, res, next) => {
@@ -41,6 +41,7 @@ export function createApp(database?: Database, log?: Logger) {
     res.status(503).json({ status: "unavailable" });
   });
 
+  if (issuers) app.use(issuers);
   app.use(base, adminRouter(operations, database && "scoped" in database ? database as Store : undefined));
 
   app.use((_req, res) => {
