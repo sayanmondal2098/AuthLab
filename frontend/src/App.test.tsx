@@ -40,6 +40,18 @@ describe("console", () => {
     expect(screen.getByRole("heading", { name: "Sign in to AuthLab" })).toBeInTheDocument();
   });
 
+  it("provides a shared Neon setup guide without asking for database secrets", () => {
+    mockProbes();
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Neon setup guide" }));
+    expect(screen.getByRole("heading", { name: "Set up AuthLab with Neon" })).toBeInTheDocument();
+    expect(screen.getByText(/15–256 characters/)).toBeInTheDocument();
+    expect(screen.getByText(/isolated development branch/)).toBeInTheDocument();
+    expect(screen.getByText("YES")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/database url|owner password|connection string/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/guidance only/i)).toBeInTheDocument();
+  });
+
   it("filters and paginates all documented admin operations", () => {
     mockProbes();
     render(<App />);
@@ -67,7 +79,7 @@ describe("console", () => {
     expect(screen.getByText(/no browser errors recorded/i)).toBeInTheDocument();
   });
 
-  it("signs in with a scoped operator token and loads users without persisting the token", async () => {
+  it("signs in and creates users through a guided form without persisting the token", async () => {
     const session = {
       token: "a".repeat(43), sessionId: "11111111-1111-4111-8111-111111111111",
       expiresAt: new Date(Date.now() + 900000).toISOString(),
@@ -75,11 +87,20 @@ describe("console", () => {
       scope: { tenantId: "33333333-3333-4333-8333-333333333333",
         applicationId: "44444444-4444-4444-8444-444444444444", platform: true },
     };
-    const fetchMock = vi.fn(async (url: string) => {
+    let created = false;
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/admin/session") return { ok: true, json: async () => ({ data: session }) };
-      if (url.includes("/users")) return { ok: true, json: async () => ({ data: [
+      if (url.endsWith("/users") && init?.method === "POST") {
+        created = true;
+        return { ok: true, json: async () => ({ data: { id: "66666666-6666-4666-8666-666666666666",
+          email: "new@example.invalid", disabledAt: null } }) };
+      }
+      if (url.endsWith("/users")) return { ok: true, json: async () => ({ data: [
         { id: "55555555-5555-4555-8555-555555555555", email: "sam@example.invalid", disabledAt: null,
           userProfile: { displayName: "Sam Example" } },
+        ...(created
+          ? [{ id: "66666666-6666-4666-8666-666666666666", email: "new@example.invalid", disabledAt: null }]
+          : []),
       ] }) };
       return { ok: true, json: async () => ({ status: url.endsWith("/health") ? "ok" : "ready" }) };
     });
@@ -92,10 +113,15 @@ describe("console", () => {
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "temporary-password" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByText("sam@example.invalid")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "new@example.invalid" } });
+    fireEvent.change(screen.getByLabelText("Display name"), { target: { value: "New User" } });
+    fireEvent.click(screen.getByRole("button", { name: "Run task" }));
+    expect(await screen.findByText("new@example.invalid")).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith("/api/admin/session", expect.objectContaining({
       method: "POST", credentials: "omit",
     }));
     expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("/api/admin/tenants/"), expect.objectContaining({
+      method: "POST", body: JSON.stringify({ email: "new@example.invalid", profile: { displayName: "New User" } }),
       headers: expect.objectContaining({ Authorization: `Bearer ${session.token}` }),
     }));
     expect(localStorage.length).toBe(0);
@@ -105,6 +131,29 @@ describe("console", () => {
         tenantId: session.scope.tenantId, applicationId: session.scope.applicationId,
       }),
     }));
+  });
+
+  it("shows a clear denied state when the signed-in duty lacks the selected scope", async () => {
+    const session = {
+      token: "b".repeat(43), sessionId: "11111111-1111-4111-8111-111111111112",
+      expiresAt: new Date(Date.now() + 900000).toISOString(),
+      user: { id: "22222222-2222-4222-8222-222222222223", email: "access@example.invalid", duty: "ACCESS" },
+      scope: { tenantId: "33333333-3333-4333-8333-333333333334",
+        applicationId: "44444444-4444-4444-8444-444444444445", platform: false },
+    };
+    const fetchMock = vi.fn(async (url: string) => url === "/api/admin/session"
+      ? { ok: true, json: async () => ({ data: session }) }
+      : { ok: true, json: async () => ({ status: "ok" }) });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Groups" }));
+    fireEvent.change(screen.getByLabelText("Tenant ID"), { target: { value: session.scope.tenantId } });
+    fireEvent.change(screen.getByLabelText("Application ID"), { target: { value: session.scope.applicationId } });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: session.user.email } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "temporary-password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText(/does not provide access to this section/i)).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining("/groups"), expect.anything());
   });
 
   it("records and clears browser error categories without exposing error details", () => {

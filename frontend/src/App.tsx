@@ -1,6 +1,8 @@
 import { Component, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { AdminApiError, adminOperations, adminRequest, signIn, signOut,
   type AdminOperation, type AdminSession } from "./admin";
+import { GuidedAdminWorkspace } from "./GuidedAdminWorkspace";
+import { SetupGuide } from "./SetupGuide";
 import {
   Activity, AppWindow, ArrowDownUp, ArrowRight, BookOpen, Boxes, Braces, Check,
   ChevronLeft, ChevronRight, CircleHelp, ClipboardList, Database,
@@ -36,11 +38,12 @@ const sections: Section[] = [
   { id: "audit", label: "Audit logs", group: "MONITORING", icon: ClipboardList, description: "Review administrative activity.", availability: "Audit records are stored by the backend, but an audit log API and console are not yet available." },
   { id: "security", label: "Security events", group: "MONITORING", icon: ShieldAlert, description: "Investigate security-relevant activity.", availability: "Security event storage exists, but an event API and console are not yet available." },
   { id: "playground", label: "API playground", group: "DEVELOPER", icon: Braces, description: "Run scoped administrative API operations.", availability: "" },
+  { id: "setup", label: "Neon setup guide", group: "DEVELOPER", icon: Database, description: "Choose a safe local setup or recovery path.", availability: "" },
   { id: "settings", label: "Settings", group: "DEVELOPER", icon: Settings2, description: "Configure your AuthLab deployment.", availability: "System settings are configured by the operator. A settings API is not yet available." },
   { id: "docs", label: "Documentation", group: "DEVELOPER", icon: BookOpen, description: "Explore the administrative API.", availability: "" },
 ];
 
-const managementPages = new Set(["users", "groups", "roles", "permissions", "policies", "sessions", "playground"]);
+const managementPages = new Set(["users", "groups", "roles", "permissions", "policies", "sessions"]);
 
 function probeLabel(state: ProbeState, success: string) {
   return state === "checking" ? "Checking" : state === "available" ? success : "Unavailable";
@@ -222,15 +225,25 @@ function App() {
                 ? <SiteHealth health={health} ready={ready} configError={configError}
                     issues={browserIssues} clearIssues={() => setBrowserIssues([])} />
                 : active === "docs" ? <Documentation />
+                  : active === "setup" ? <SetupGuide />
                   : managementPages.has(active)
                     ? session
-                      ? <AdminWorkspace key={`${active}-${session.sessionId}`} section={active} session={session}
+                      ? <GuidedAdminWorkspace key={`${active}-${session.sessionId}`} section={active} session={session}
                           onSessionExpired={handleSessionExpired} />
                       : <SignIn onSignIn={async values => {
                           const authenticated = await signIn(values);
                           setSession(authenticated);
                           setAuthNotice("");
                         }} />
+                    : active === "playground"
+                      ? session
+                        ? <AdminWorkspace key={`${active}-${session.sessionId}`} section={active} session={session}
+                            onSessionExpired={handleSessionExpired} />
+                        : <SignIn onSignIn={async values => {
+                            const authenticated = await signIn(values);
+                            setSession(authenticated);
+                            setAuthNotice("");
+                          }} />
                     : <Unavailable section={current} navigate={navigate} />}
           </PageBoundary>
           <footer className="footer"><span><span className="footer-mark">◆</span> AUTHLAB <span className="footer-divider">/</span> IDENTITY, CLEARLY.</span><span>FOUNDATION RELEASE <span className="footer-divider">·</span> NO DEMO DATA</span></footer>

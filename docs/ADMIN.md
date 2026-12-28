@@ -118,6 +118,17 @@ memory, and can be revoked with **Sign out**. Refreshing the page requires
 signing in again. The browser does not store the password or session token in
 local storage.
 
+The Users, Groups, Roles, Permissions, Policies and Sessions pages provide
+guided forms for the implemented administrative operations. Use **Use record**
+to copy a listed resource ID into the current task. The **API playground**
+remains available for advanced requests. The server enforces operator duty,
+tenant and application scope on every request; hiding an operation in the
+console is not an authorization boundary. Tenant provisioning remains an
+offline operator task. The **Neon setup guide** in the shared web console
+explains the empty-database, additive and recovery launcher choices and the
+password policy. It never collects Neon owner credentials; enter those only in
+the local launcher flow.
+
 For the local Compose database, start the stack and list the seeded tenant and
 application IDs:
 
