@@ -95,12 +95,13 @@ export async function createOperatorSession(store: Store, input: z.infer<typeof 
       }
       throw error;
     }
-    const duties = [user.operatorDuty];
-    if (user.operatorDuty === "IDENTITY" && application.platform) {
+    const duties: (typeof user.operatorDuty)[] = [user.operatorDuty];
+    for (const duty of ["ACCESS", "REVIEW"] as const) {
+      if (!application.platform || duty === user.operatorDuty) continue;
       try {
         await authorize(tx, { tenantId: input.tenantId, applicationId: input.applicationId },
-          secret.digest, "ACCESS", true);
-        duties.push("ACCESS");
+          secret.digest, duty, true);
+        duties.push(duty);
       } catch (error) {
         if (!(error instanceof Failure && error.status === 403)) throw error;
       }

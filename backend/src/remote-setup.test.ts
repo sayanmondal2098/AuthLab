@@ -28,6 +28,16 @@ describe("remote development setup", () => {
     } finally { log.mockRestore(); }
   });
 
+  it.each(["ACCESS", "REVIEW"] as const)("reuses a matching %s operator without a password prompt", async duty => {
+    const ask = vi.fn().mockResolvedValueOnce("Owner@example.invalid");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect(await askOperatorEmail(duty, ask, async () => ({ operatorDuty: duty }))).toBeUndefined();
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(log).toHaveBeenCalledWith(expect.stringContaining("existing password"));
+    } finally { log.mockRestore(); }
+  });
+
   it("allows cancellation and hides database error details", async () => {
     const lookup = vi.fn();
     expect(await askOperatorEmail("ACCESS", async () => "", lookup)).toBeUndefined();

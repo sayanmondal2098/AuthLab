@@ -9,8 +9,8 @@ export type AdminSession = {
   scope: { tenantId: string; applicationId: string; platform: boolean };
 };
 export function hasDuty(session: AdminSession, duty: AdminDuty) {
-  return session.user.duty === duty || (session.scope.platform && session.user.duty === "IDENTITY" &&
-    duty === "ACCESS" && session.user.duties?.includes("ACCESS") === true);
+  return session.user.duty === duty || (session.scope.platform && duty !== "IDENTITY" &&
+    session.user.duties?.includes(duty) === true);
 }
 
 export type AdminMethod = "get" | "post" | "patch" | "put" | "delete";
@@ -116,11 +116,15 @@ function parseSession(data: unknown): AdminSession {
       typeof data.scope.applicationId !== "string" || typeof data.scope.platform !== "boolean") {
     throw new AdminApiError(502, "invalid_response");
   }
+  const duties: AdminDuty[] = [duty];
+  if (data.scope.platform && Array.isArray(data.user.duties)) {
+    for (const extra of ["ACCESS", "REVIEW"] as const) {
+      if (extra !== duty && data.user.duties.includes(extra)) duties.push(extra);
+    }
+  }
   return {
     token: data.token, sessionId: data.sessionId, expiresAt: data.expiresAt,
-    user: { id: data.user.id, email: data.user.email, duty,
-      duties: duty === "IDENTITY" && data.scope.platform && Array.isArray(data.user.duties) &&
-        data.user.duties.includes("ACCESS") ? ["IDENTITY", "ACCESS"] : [duty] },
+    user: { id: data.user.id, email: data.user.email, duty, duties },
     scope: { tenantId: data.scope.tenantId, applicationId: data.scope.applicationId, platform: data.scope.platform },
   };
 }

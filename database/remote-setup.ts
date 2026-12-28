@@ -491,7 +491,7 @@ export async function askOperatorEmail(
   savedEmail?: string,
 ) {
   while (true) {
-    const input = (await ask("New " + duty + " operator email (blank to cancel)")).trim();
+    const input = (await ask(duty + " operator email (existing or new, blank to cancel)")).trim();
     if (!input) return;
     const parsed = z.email().max(320).toLowerCase().safeParse(input);
     if (!parsed.success) {
@@ -500,6 +500,10 @@ export async function askOperatorEmail(
     }
     const account = await lookup(parsed.data);
     if (!account) return parsed.data;
+    if (account.operatorDuty === duty) {
+      console.log("This email already has duty " + duty + ". Sign in with the existing password.");
+      return;
+    }
     if (duty === "ACCESS" && account.operatorDuty === "IDENTITY") {
       if (account.platformAccess) {
         console.log("This IDENTITY admin already has platform ACCESS. Sign in with the existing email and password.");
@@ -512,8 +516,7 @@ export async function askOperatorEmail(
     }
     const kind = account.operatorDuty ? "an operator with duty " + account.operatorDuty : "an ordinary user";
     console.log("This email already belongs to " + kind + " in this tenant.");
-    if (account.operatorDuty === duty) console.log("To use that account, cancel and sign in with its existing password.");
-    else console.log("Enter a different email for " + duty + ". No existing account will be changed.");
+    console.log("Enter a different email for " + duty + ". No existing account will be changed.");
   }
 }
 

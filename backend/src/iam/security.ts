@@ -40,10 +40,12 @@ export async function authorize(tx: Tx, scope: Context, digest: Uint8Array<Array
   const session = await authenticate(tx, scope, digest);
   const actor = session.membership;
   forbid(platformOnly && !session.application.platform);
-  const additionalAccess = session.application.platform && actor.user.operatorDuty === "IDENTITY" && duty === "ACCESS";
-  forbid(actor.user.operatorDuty !== duty && !additionalAccess);
-  // A combined platform admin must retain both grants and pass both sets of policies.
-  if (additionalAccess) await requireDuty(tx, scope, actor.id, actor.userId, "IDENTITY", resourceId);
+  const primary = actor.user.operatorDuty;
+  if (!primary) throw new Failure(403, "forbidden");
+  if (primary !== duty) {
+    forbid(!session.application.platform || duty === "IDENTITY");
+    await requireDuty(tx, scope, actor.id, actor.userId, primary, resourceId);
+  }
   await requireDuty(tx, scope, actor.id, actor.userId, duty, resourceId);
   return actor.id;
 }
