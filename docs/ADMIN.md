@@ -71,6 +71,16 @@ schema changes and creating a restricted login role. `NO` or Enter cancels.
 It creates a uniquely named restricted runtime role, verifies runtime role
 flags and an unscoped RLS query, creates a tenant and platform application, and
 sets an IDENTITY operator password.
+
+Choose option 3 only to reconnect after AuthLab was already initialized but its
+local `backend/.authlab-remote/config.json` was lost. It verifies the migration
+history and an existing operator account, creates a new restricted runtime
+role, and saves a new private local config; it does not run migrations or
+change existing tenant, user, or application data. Verification performs a
+normal sign-in and sign-out, so it records authentication-attempt and audit
+events. Enter the tenant and platform application UUIDs printed by the original
+setup. If you no longer have them, the launcher prints queries for the Neon SQL
+Editor to retrieve them.
 It prints the UUIDs needed to sign in and starts the frontend and backend.
 Only the runtime connection and non-secret sign-in identifiers are saved in
 `backend/.authlab-remote/config.json`. On Unix the directory and file are

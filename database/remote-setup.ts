@@ -24,7 +24,7 @@ const configSchema = z.strictObject({
   applicationId: z.uuid(),
   email: z.email().max(320),
 });
-const setupModes = ["empty", "preserve"] as const;
+const setupModes = ["empty", "preserve", "reconnect"] as const;
 type SetupMode = typeof setupModes[number];
 const authlabTables = [
   "Tenant", "User", "UserProfile", "TenantMembership", "Credential", "Group", "GroupMembership",
@@ -189,18 +189,65 @@ async function ensureNoAuthlabConflicts(client: pg.Client) {
   `, [authlabFunctions]);
   const conflicts = [...relations.rows, ...types.rows, ...functions.rows].map(row => row.name);
   if (conflicts.length) {
-    throw new SetupError(`Existing database objects conflict with AuthLab (${[...new Set(conflicts)].join(", ")}). No migrations were run; choose another database or resolve the name conflicts.`);
+    const names = [...new Set(conflicts)].sort();
+    throw new SetupError(`Found ${names.length} existing database objects that conflict with AuthLab (for example: ${names.slice(0, 5).join(", ")}). No migrations were run. If this is an existing AuthLab installation, choose option 3 to recover its local config; otherwise choose another database or resolve the name conflicts.`);
   }
+}
+
+async function ensureInitializedAuthlab(client: pg.Client) {
+  const table = await client.query<{ exists: boolean }>(
+    "SELECT to_regclass('public._prisma_migrations') IS NOT NULL AS exists",
+  );
+  if (!table.rows[0]?.exists) {
+    throw new SetupError("No AuthLab migration history was found. Choose option 1 or 2 to initialize this database.");
+  }
+  const migrationDirectories = await readdir("database/migrations", { withFileTypes: true });
+  const expected = migrationDirectories.filter(entry => entry.isDirectory())
+    .map(entry => entry.name).sort();
+  const result = await client.query<{ migration_name: string; finished_at: Date | null }>(`
+    SELECT migration_name, finished_at FROM public."_prisma_migrations"
+  `);
+  const completed = new Set(result.rows.filter(row => row.finished_at).map(row => row.migration_name));
+  const missing = expected.filter(name => !completed.has(name));
+  const unexpected = [...completed].filter(name => !expected.includes(name));
+  if (missing.length || unexpected.length) {
+    throw new SetupError("The database does not have a complete AuthLab migration history matching this checkout. No changes were made.");
+  }
+}
+
+async function createRuntimeRole(owner: pg.Client, ownerUrl: URL, role: string, runtimePassword: string,
+  onRoleCreated?: () => void) {
+  const enableChannelBinding = ownerUrl.searchParams.get("channel_binding") === "prefer";
+  const databaseUrl = runtimeConnection(ownerUrl, role, runtimePassword);
+  await owner.query(`CREATE ROLE ${role} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD '${runtimePassword}'`);
+  onRoleCreated?.();
+  const grants = (await readFile("database/runtime.sql", "utf8")).replaceAll("authlab_runtime", role);
+  await owner.query(grants);
+  const runtime = new pg.Client({ connectionString: databaseUrl, enableChannelBinding, connectionTimeoutMillis: 10000 });
+  try {
+    await runtime.connect();
+    const flags = await runtime.query<{ unsafe: boolean; member: boolean }>(`
+      SELECT rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb AS unsafe,
+        EXISTS (SELECT 1 FROM pg_auth_members WHERE member = r.oid) AS member
+      FROM pg_roles r WHERE rolname = current_user
+    `);
+    if (flags.rows.length !== 1 || flags.rows[0].unsafe || flags.rows[0].member) {
+      throw new SetupError("The runtime role is not sufficiently restricted.");
+    }
+    const visible = await runtime.query<{ count: string }>('SELECT count(*)::text AS count FROM "User"');
+    if (visible.rows[0]?.count !== "0") throw new SetupError("Runtime row-level security verification failed.");
+  } finally { await runtime.end(); }
+  return databaseUrl;
 }
 
 export async function setup(ownerUrl: URL, email: string, password: string,
   mode: SetupMode = "empty", onRoleCreated?: (role: string) => void) {
-  if (!setupModes.includes(mode)) throw new SetupError("Invalid database setup mode.");
+  if (mode === "reconnect") throw new SetupError("Use reconnectExistingSetup for an initialized AuthLab database.");
+  if (mode !== "empty" && mode !== "preserve") throw new SetupError("Invalid database setup mode.");
   const enableChannelBinding = ownerUrl.searchParams.get("channel_binding") === "prefer";
   const owner = new pg.Client({ connectionString: ownerUrl.href, enableChannelBinding, connectionTimeoutMillis: 10000 });
   const role = `authlab_run_${randomBytes(8).toString("hex")}`;
   const runtimePassword = randomBytes(32).toString("hex");
-  const databaseUrl = runtimeConnection(ownerUrl, role, runtimePassword);
   const tenantId = randomUUID();
   const applicationId = randomUUID();
   const operatorId = randomUUID();
@@ -231,25 +278,10 @@ export async function setup(ownerUrl: URL, email: string, password: string,
     if (migrate.status !== 0) {
       throw new SetupError("Migration failed. Check the target and migration status before retrying.");
     }
-    await owner.query(`CREATE ROLE ${role} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD '${runtimePassword}'`);
-    roleCreated = true;
-    onRoleCreated?.(role);
-    const grants = (await readFile("database/runtime.sql", "utf8")).replaceAll("authlab_runtime", role);
-    await owner.query(grants);
-    const runtime = new pg.Client({ connectionString: databaseUrl, enableChannelBinding, connectionTimeoutMillis: 10000 });
-    try {
-      await runtime.connect();
-      const flags = await runtime.query<{ unsafe: boolean; member: boolean }>(`
-        SELECT rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb AS unsafe,
-          EXISTS (SELECT 1 FROM pg_auth_members WHERE member = r.oid) AS member
-        FROM pg_roles r WHERE rolname = current_user
-      `);
-      if (flags.rows.length !== 1 || flags.rows[0].unsafe || flags.rows[0].member) {
-        throw new SetupError("The runtime role is not sufficiently restricted.");
-      }
-      const visible = await runtime.query<{ count: string }>('SELECT count(*)::text AS count FROM "User"');
-      if (visible.rows[0]?.count !== "0") throw new SetupError("Runtime row-level security verification failed.");
-    } finally { await runtime.end(); }
+    const runtimeUrl = await createRuntimeRole(owner, ownerUrl, role, runtimePassword, () => {
+      roleCreated = true;
+      onRoleCreated?.(role);
+    });
 
     const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: ownerUrl.href, enableChannelBinding }) });
     try {
@@ -267,10 +299,47 @@ export async function setup(ownerUrl: URL, email: string, password: string,
         await tx.session.update({ where: { id: issued.sessionId }, data: { revokedAt: new Date() } });
       });
     } finally { await prisma.$disconnect(); }
-    return { databaseUrl, tenantId, applicationId, email };
+    return { databaseUrl: runtimeUrl, tenantId, applicationId, email };
   } catch (error) {
     if (roleCreated) console.error(`Setup stopped after creating runtime role ${role}. Review it before retrying.`);
     if (changesStarted) console.error("The database may be partially initialized; do not reset it. Review its migration state.");
+    throw error;
+  } finally { await owner.end(); }
+}
+
+export async function reconnectExistingSetup(ownerUrl: URL,
+  input: { tenantId: string; applicationId: string; email: string; password: string },
+  onRoleCreated?: (role: string) => void) {
+  const credentials = z.strictObject({
+    tenantId: z.uuid(), applicationId: z.uuid(),
+    email: z.email().max(320).toLowerCase(), password: z.string().min(1).max(256),
+  }).parse(input);
+  const enableChannelBinding = ownerUrl.searchParams.get("channel_binding") === "prefer";
+  const owner = new pg.Client({ connectionString: ownerUrl.href, enableChannelBinding, connectionTimeoutMillis: 10000 });
+  const role = `authlab_run_${randomBytes(8).toString("hex")}`;
+  const runtimePassword = randomBytes(32).toString("hex");
+  let roleCreated = false;
+  try {
+    await owner.connect();
+    await ensureInitializedAuthlab(owner);
+    const databaseUrl = await createRuntimeRole(owner, ownerUrl, role, runtimePassword, () => {
+      roleCreated = true;
+      onRoleCreated?.(role);
+    });
+    try {
+      await verifyStartupCredentials({
+        databaseUrl, tenantId: credentials.tenantId,
+        applicationId: credentials.applicationId, email: credentials.email,
+      }, credentials.email, credentials.password);
+    } catch (error) {
+      await owner.query(`DROP OWNED BY ${role}`);
+      await owner.query(`DROP ROLE ${role}`);
+      roleCreated = false;
+      throw error;
+    }
+    return { databaseUrl, tenantId: credentials.tenantId, applicationId: credentials.applicationId, email: credentials.email };
+  } catch (error) {
+    if (roleCreated) console.error(`Reconnect stopped after creating runtime role ${role}. Review it before retrying.`);
     throw error;
   } finally { await owner.end(); }
 }
@@ -315,10 +384,11 @@ export async function confirmRemoteSetup(ask: (label: string) => Promise<string>
 
 export async function chooseSetupMode(ask: (label: string) => Promise<string>): Promise<SetupMode> {
   for (;;) {
-    const answer = (await ask("Choose 1 or 2 (default: 1):")).trim();
+    const answer = (await ask("Choose 1, 2, or 3 (default: 1):")).trim();
     if (answer === "" || answer === "1") return "empty";
     if (answer === "2") return "preserve";
-    console.log("Enter 1 or 2.");
+    if (answer === "3") return "reconnect";
+    console.log("Enter 1, 2, or 3.");
   }
 }
 
@@ -376,7 +446,41 @@ async function main() {
     console.log("1. Empty public schema (recommended).");
     console.log("2. Existing tables/data: preserve them and add AuthLab tables in public.");
     console.log("   Setup stops before migrations if existing objects have conflicting names.");
+    console.log("3. Already initialized AuthLab database: recover the local launcher config; no migrations.");
     const mode = await chooseSetupMode(ask);
+    if (mode === "reconnect") {
+      console.log("Use tenant and platform application UUIDs from the original AuthLab setup.");
+      console.log('If needed, find them in Neon SQL Editor: SELECT id, slug, name FROM public."Tenant";');
+      console.log('For the platform app: SELECT id, "tenantId" FROM public."Application" WHERE platform = true;');
+      console.log("Enter the existing AuthLab operator email and password (not the Neon database password).");
+      console.log("This checks the account with a normal sign-in (which records an auth attempt and audit entry),");
+      console.log("then creates a new restricted runtime role and saves a private local config.");
+      const tenantId = z.uuid().parse(await ask("Existing AuthLab tenant UUID:"));
+      const applicationId = z.uuid().parse(await ask("Existing platform application UUID:"));
+      const email = z.email().max(320).toLowerCase().parse(await ask("Existing AuthLab admin email:"));
+      const password = await ask("Existing AuthLab admin password (hidden):", true);
+      if (password.length < 1 || password.length > 256) throw new SetupError("Invalid administrator credentials.");
+      console.log(`Target host: ${ownerUrl.hostname}\nTarget database: ${decodeURIComponent(ownerUrl.pathname.slice(1))}`);
+      console.log("This recovery does not run migrations or change existing tenants, users, or application data.");
+      console.log("It records the sign-in check, creates a restricted login role, and saves local config.");
+      if (!await confirmRemoteSetup(ask)) {
+        throw new SetupError("Reconnect cancelled; no remote changes were made.");
+      }
+      const config = await reconnectExistingSetup(ownerUrl, { tenantId, applicationId, email, password });
+      try {
+        await writeFile(file, JSON.stringify(config, null, 2) + "\n", {
+          mode: 0o600, flag: constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY,
+        });
+      } catch {
+        console.error(`A restricted runtime role was created, but local configuration could not be saved. Tenant: ${tenantId}; platform application: ${applicationId}.`);
+        throw new SetupError("Recover the runtime connection with a trusted database operator before retrying.");
+      }
+      console.log("Local launcher configuration recovered. No schema migrations were run.");
+      console.log(`Tenant: ${tenantId}\nPlatform application: ${applicationId}`);
+      console.log("Open http://127.0.0.1:5173/ and sign in. Press Ctrl+C to stop.");
+      input.close();
+      return await start(config.databaseUrl);
+    }
     if (mode === "preserve") {
       console.log("Back up the database first. AuthLab will add tables, functions, and a restricted login role.");
       console.log("Existing data is not imported into AuthLab or modified by the setup.");

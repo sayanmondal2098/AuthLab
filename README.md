@@ -71,6 +71,12 @@ AuthLab objects in `public`. Option 2 stops before migrations if existing
 objects conflict with AuthLab names; it does not import existing data into
 AuthLab. Back up the database first. The option applies AuthLab's initial
 migration and records it as the baseline before applying remaining migrations.
+Choose option 3 only if AuthLab was already initialized in this database and
+you lost the local launcher config. It verifies an existing operator, records
+the normal sign-in/audit events, adds a new restricted runtime role, and saves
+a new private config without running migrations. Enter the tenant and platform
+application UUIDs printed by the original setup; the launcher prints SQL
+queries to help find them if needed.
 The script asks for explicit approval:
 type `YES` only if the isolated development database is safe to modify and you
 approve schema changes and creating a restricted login role. `NO` or Enter
