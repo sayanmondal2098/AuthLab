@@ -67,6 +67,11 @@ use to sign in, then choose a password containing 15–256 characters. Re-enter
 the password when prompted. After the script shows the target host and database,
 type `INITIALIZE` exactly to confirm the remote changes.
 
+Every later run prompts for the saved administrator email and password and
+validates both against the remote database before starting the servers. The
+password is hidden and is not stored or logged. Wrong or revoked credentials
+stop the startup.
+
 At the end of setup, the terminal prints the tenant UUID and platform
 application UUID. Open <http://127.0.0.1:5173/>, select **Users**, and enter:
 

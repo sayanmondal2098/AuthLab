@@ -9,6 +9,7 @@ import { parseEnv } from "node:util";
 import pg from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { z } from "zod";
+import { verify } from "argon2";
 import { PrismaClient } from "../backend/src/generated/client.js";
 import { issueOperatorSession, setOperatorCredentials } from "./operator.js";
 
@@ -211,6 +212,44 @@ export async function setup(ownerUrl: URL, email: string, password: string, onRo
   } finally { await owner.end(); }
 }
 
+export async function validateAdminCredentials(databaseUrl: string, tenantId: string, applicationId: string,
+  email: string, password: string) {
+  z.uuid().parse(tenantId);
+  z.uuid().parse(applicationId);
+  z.email().max(320).parse(email);
+  if (password.length < 15 || password.length > 256) throw new SetupError("Password must contain 15 to 256 characters.");
+  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
+  try {
+    return await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT set_config('authlab.tenant', ${tenantId}, true)`;
+      const user = await tx.user.findFirst({
+        where: { tenantId, email: email.toLowerCase(), disabledAt: null, operatorDuty: { not: null },
+          tenantMembership: { is: { suspendedAt: null } } },
+        include: { tenantMembership: true },
+      });
+      if (!user || !user.tenantMembership) throw new SetupError("Invalid administrator email or password.");
+      const credential = await tx.credential.findFirst({
+        where: { tenantId, userId: user.id, revokedAt: null },
+        orderBy: { createdAt: "desc" },
+        select: { passwordHash: true },
+      });
+      if (!credential?.passwordHash.startsWith("$argon2id$") ||
+          !await verify(credential.passwordHash, password)) {
+        throw new SetupError("Invalid administrator email or password.");
+      }
+      await tx.$queryRaw`SELECT set_config('authlab.application', ${applicationId}, true)`;
+      const application = await tx.application.findFirst({
+        where: { tenantId, id: applicationId, platform: true, disabledAt: null },
+        select: { id: true },
+      });
+      if (!application || (user.operatorDuty !== "IDENTITY")) {
+        throw new SetupError("Invalid administrator account or platform application.");
+      }
+      return { tenantId, applicationId, email: email.toLowerCase() };
+    });
+  } finally { await prisma.$disconnect(); }
+}
+
 async function start(databaseUrl: string) {
   await ensureNoConflictingEnvironment();
   const env: NodeJS.ProcessEnv = {
@@ -242,14 +281,6 @@ async function main() {
   console.log("Using verified TLS and opportunistic channel binding; channel binding is not mandatory.");
   await privateDirectory();
   const existing = await readConfig();
-  if (existing) {
-    const runtimeUrl = neonDirectUrl(existing.databaseUrl);
-    ensureSameDatabase(ownerUrl, runtimeUrl);
-    console.log(`Using the saved remote database for ${existing.email}.`);
-    console.log(`Tenant: ${existing.tenantId}\nPlatform application: ${existing.applicationId}`);
-    console.log("Open http://127.0.0.1:5173/ and sign in. Press Ctrl+C to stop.");
-    return start(runtimeUrl.href);
-  }
 
   let showInput = true;
   const output = new Writable({ write(chunk, _encoding, callback) {
@@ -267,6 +298,20 @@ async function main() {
     finally { showInput = true; if (secret) process.stdout.write("\n"); }
   };
   try {
+    if (existing) {
+      const runtimeUrl = neonDirectUrl(existing.databaseUrl);
+      ensureSameDatabase(ownerUrl, runtimeUrl);
+      console.log("Every run requires remote administrator authentication.");
+      const email = z.email().max(320).toLowerCase().parse(await ask("Enter the saved admin email: "));
+      const password = await ask("Enter the admin password (hidden): ", true);
+      await validateAdminCredentials(runtimeUrl.href, existing.tenantId, existing.applicationId, email, password);
+      console.log(`Remote administrator authenticated: ${email}`);
+      console.log(`Tenant: ${existing.tenantId}\nPlatform application: ${existing.applicationId}`);
+      console.log("Open http://127.0.0.1:5173/ and sign in. Press Ctrl+C to stop.");
+      input.close();
+      return await start(runtimeUrl.href);
+    }
+
     console.log("First-time setup modifies an EMPTY, isolated Neon development database.");
     console.log("It applies migrations, creates a restricted runtime role, and provisions one IDENTITY operator.");
     console.log("Rotate any previously exposed database password before continuing.");

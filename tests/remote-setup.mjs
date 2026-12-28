@@ -4,7 +4,7 @@ import request from "supertest";
 import { createApp } from "../backend/src/app.ts";
 import { readConfig } from "../backend/src/platform/config.ts";
 import { createDatabase } from "../backend/src/platform/database.ts";
-import { setup } from "../database/remote-setup.ts";
+import { setup, validateAdminCredentials } from "../database/remote-setup.ts";
 
 export async function verifyRemoteSetup({ admin, target }) {
   const database = "authlab_setup_" + randomBytes(8).toString("hex");
@@ -27,6 +27,9 @@ export async function verifyRemoteSetup({ admin, target }) {
     const config = await setup(url, email, password, createdRole => { role = createdRole; });
     assert.equal(new URL(config.databaseUrl).username, role);
     await assert.rejects(setup(url, email, password), /public schema is not empty/i);
+    await validateAdminCredentials(config.databaseUrl, config.tenantId, config.applicationId, email, password);
+    await assert.rejects(validateAdminCredentials(config.databaseUrl, config.tenantId, config.applicationId, email, "wrong-synthetic-password"),
+      /Invalid administrator email or password/i);
 
     runtime = createDatabase(readConfig({ NODE_ENV: "test", DATABASE_URL: config.databaseUrl }));
     assert.ok(runtime);

@@ -68,10 +68,11 @@ their ACLs. The file remains a secret even though Git ignores it. The owner
 URL and administrator password are not written to that configuration file;
 the owner URL remains in `.env`.
 
-Later runs check that `.env` still targets the saved database, then start using
-the saved restricted connection without prompting for credentials, creating
-another operator or applying migrations. Sign in through the browser. For a
-different database, first stop the app and preserve or securely remove the
+Later runs check that `.env` still targets the saved database, prompt for the
+saved administrator email and password, and validate them against the remote
+database using Argon2. Authentication failure stops startup without creating
+another operator or applying migrations. After the terminal authentication
+succeeds, sign in through the browser. For a different database, first stop the app and preserve or securely remove the
 specific saved configuration, then run setup again. An existing public schema
 is never reset, overwritten or
 automatically reused. If initialization fails after migrations or role
