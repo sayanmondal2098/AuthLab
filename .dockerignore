@@ -29,6 +29,7 @@ backend/src/generated/
 !tests/database.mjs
 !tests/iam.mjs
 !tests/oidc.mjs
+!tests/remote-setup.mjs
 !infra/
 !infra/nginx.conf
 **/.env*

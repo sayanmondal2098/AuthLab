@@ -33,6 +33,55 @@ permissions or reset operator passwords. An operator cannot acquire custom
 permissions through the ordinary user or group APIs. Protect the privileged
 provisioning connection independently from the API.
 
+## Using the Neon startup scripts
+
+For an existing, empty, **isolated development** Neon database, use
+`bash start-neon.sh` or `./start-neon.ps1` in PowerShell 7. Both require
+Node.js 24 and npm. Create a root `.env` file with `DATABASE_URL` set to the
+Neon owner connection string. This file is Git-ignored but contains a
+privileged password; restrict access to your account and never share it.
+The connection must use TLS, target that database, and have permission to
+apply migrations, create a login role and grant the privileges in
+`database/runtime.sql`. Neon roles are shared across the branch; make sure
+these changes are approved. The scripts do not create or select a Neon
+project, branch, database or paid resource.
+
+The scripts accept a pooled or direct Neon URL and use the corresponding
+direct endpoint. They use verified TLS and opportunistic channel binding.
+The PostgreSQL driver cannot enforce `channel_binding=require`, so the scripts
+replace it with `prefer`; do not use them if channel binding must be mandatory.
+Only `sslmode` and `channel_binding` URL query options are supported.
+
+The first run prompts for an administrator email and password, asks for
+explicit approval, verifies that the public schema is empty, applies migrations
+and creates a uniquely named restricted runtime role. It verifies runtime role
+flags and an unscoped RLS query, creates a
+tenant and platform application, and sets an IDENTITY operator password.
+It prints the UUIDs needed to sign in and starts the frontend and backend.
+Only the runtime connection and non-secret sign-in identifiers are saved in
+`backend/.authlab-remote/config.json`. On Unix the directory and file are
+restricted to the current user; on Windows the script restricts and checks
+their ACLs. The file remains a secret even though Git ignores it. The owner
+URL and administrator password are not written to that configuration file;
+the owner URL remains in `.env`.
+
+Later runs check that `.env` still targets the saved database, then start using
+the saved restricted connection without prompting for credentials, creating
+another operator or applying migrations. Sign in through the browser. For a
+different database, first stop the app and preserve or securely remove the
+specific saved configuration, then run setup again. An existing public schema
+is never reset, overwritten or
+automatically reused. If initialization fails after migrations or role
+creation, the database may be partially initialized; inspect its migration
+state and the named role before deciding how to recover. The scripts do not
+automatically roll back remote changes.
+
+An IDENTITY operator can manage users, profiles and sessions, but cannot
+manage groups, roles or policies. Those operations need a separate ACCESS
+operator provisioned with the trusted operator procedure below. Remote
+databases, roles, saved credentials and the experimental auth implementation
+still need independent security review; do not use this build for real services.
+
 ## Sign in to the local console
 
 The local console accepts a provisioned operator's email and password together

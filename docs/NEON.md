@@ -4,6 +4,13 @@ This is a manual runbook. The primary database must remain unchanged without
 explicit approval. Neither the API, tests nor CI deploy to Neon. Do not use
 a saved production URL for these steps.
 
+For an already-created, empty development database, the optional
+[startup scripts](ADMIN.md#using-the-neon-startup-scripts) automate migration,
+runtime-role creation, operator provisioning and local startup after explicit
+confirmation. They do not create a Neon project, branch or database, and
+they refuse to modify a nonempty public schema. The instructions below are
+the manual alternative.
+
 ## 1. Check the local release
 
 Run `npm ci`, `npm run db:validate`, `npm test`, `npm run build`,
@@ -55,7 +62,7 @@ try {
 }
 ```
 
-Expect four successful migrations and no pending work. No seed runs.
+Expect every migration in the repository to be applied and no pending work. No seed runs.
 Never run migrate dev, db push, reset or local seed commands against Neon.
 
 ## 4. Separate runtime privileges
