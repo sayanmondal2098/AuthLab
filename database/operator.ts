@@ -55,6 +55,36 @@ async function grantDuty(tx: Prisma.TransactionClient, scope: { tenantId: string
   return role;
 }
 
+// Offline only. This cannot turn a directory user or reviewer into an administrator.
+export async function setPlatformAccess(owner: PrismaClient, input: {
+  tenantId: string; applicationId: string; operatorId: string; enabled: boolean;
+}) {
+  const { tenantId, applicationId, operatorId, enabled } = request.pick({
+    tenantId: true, applicationId: true, operatorId: true,
+  }).extend({ enabled: z.boolean() }).parse(input);
+  const scope = { tenantId, applicationId };
+  return owner.$transaction(async tx => {
+    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${tenantId}, 0))`;
+    await tx.$queryRaw`SELECT set_config('authlab.tenant', ${tenantId}, true), set_config('authlab.application', ${applicationId}, true)`;
+    await tx.application.findFirstOrThrow({ where: { id: applicationId, tenantId, platform: true, disabledAt: null } });
+    const member = await tx.tenantMembership.findFirstOrThrow({
+      where: { tenantId, userId: operatorId, suspendedAt: null, user: { operatorDuty: "IDENTITY", disabledAt: null } },
+      select: { id: true },
+    });
+    const key = { ...scope, membershipId: member.id };
+    await tx.userRole.findFirstOrThrow({ where: { ...key, role: { system: true, name: "@iam.identity",
+      rolePermissions: { some: { permission: { code: "iam.identity" } } } } } });
+    const link = await tx.userRole.findFirst({ where: { ...key, role: { system: true, name: "@iam.access" } } });
+    if (!!link === enabled) return false;
+    if (enabled) await grantDuty(tx, scope, "ACCESS", member.id);
+    else await tx.userRole.delete({ where: { id: link!.id } });
+    await tx.session.updateMany({ where: { ...key, revokedAt: null }, data: { revokedAt: new Date() } });
+    await tx.auditLog.create({ data: { ...scope, targetId: operatorId,
+      action: enabled ? "grantPlatformAccess" : "revokePlatformAccess", outcome: "success" } });
+    return true;
+  }, { timeout: 20000 });
+}
+
 const newOperator = credentialsRequest.omit({ operatorId: true }).extend({
   duty: z.enum(["ACCESS", "REVIEW"]),
 });

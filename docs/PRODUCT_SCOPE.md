@@ -56,7 +56,8 @@ permissions without explicit approval.
   state is checked by authentication and authorization; lifecycle management
   for that state is not exposed as a complete user-facing workflow.
 - Operators are separate privileged accounts, provisioned through a trusted
-  offline procedure with one duty each. Ordinary user and group APIs cannot
+  offline procedure. Platform IDENTITY operators may also receive ACCESS.
+  REVIEW remains separate. Ordinary user and group APIs cannot
   promote an account to operator or grant reserved system permissions.
 - Application membership, roles, grants, and policies are scoped to their
   tenant and application. A platform application is a separate control-plane

@@ -32,7 +32,8 @@ const output = {
   Count: object({ count: { type: "integer" } }),
   Session: object({
     token: string, sessionId: uuid, expiresAt: date,
-    user: object({ id: uuid, email: string, duty: { type: "string", enum: ["IDENTITY", "ACCESS", "REVIEW"] } }),
+    user: object({ id: uuid, email: string, duty: { type: "string", enum: ["IDENTITY", "ACCESS", "REVIEW"] },
+      duties: array({ type: "string", enum: ["IDENTITY", "ACCESS", "REVIEW"] }) }),
     scope: object({ tenantId: uuid, applicationId: uuid, platform: boolean }),
   }),
   SignedOut: object({ signedOut: boolean }),

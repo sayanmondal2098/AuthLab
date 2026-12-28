@@ -6,7 +6,7 @@ import { requirePermission } from "../backend/src/iam/security.ts";
 import { withScope } from "../backend/src/platform/scope.ts";
 import { existingAccount } from "../database/remote-setup.ts";
 import { issueOpaqueSecret } from "../backend/src/platform/secrets.ts";
-import { addPlatformOperator, issueOperatorSession, setOperatorCredentials } from "../database/operator.ts";
+import { addPlatformOperator, issueOperatorSession, setPlatformAccess, setOperatorCredentials } from "../database/operator.ts";
 import { verify as verifyPassword } from "argon2";
 
 export async function verifyIam({ fixtures, owner, runtime }) {
@@ -72,6 +72,35 @@ export async function verifyIam({ fixtures, owner, runtime }) {
     .set("Authorization", "Bearer " + signedIn.body.data.token)
     .send(platform).expect(200, { data: { signedOut: true } });
   await api(platform, signedIn.body.data)("get", "/users", null, 401);
+  const grant = { ...platform, operatorId: credentialOperator.userId, enabled: true };
+  const loginAdmin = async () => (await request(app).post("/api/admin/session").send({
+    ...platform, email: credentialInput.email, password,
+  }).expect(200)).body.data;
+  const before = await loginAdmin();
+  assert.deepEqual(before.user.duties, ["IDENTITY"]);
+  await api(platform, before)("get", "/groups", null, 403);
+  await assert.rejects(setPlatformAccess(owner, { ...grant, operatorId: a.userId }));
+  await assert.rejects(setPlatformAccess(owner, { ...grant, operatorId: groups.userId }));
+  await assert.rejects(setPlatformAccess(owner, { ...grant, applicationId: a.scope.applicationId }));
+  await assert.rejects(setPlatformAccess(owner, { ...grant, tenantId: foreign.scope.tenantId }));
+  assert.equal(await setPlatformAccess(owner, grant), true);
+  await api(platform, before)("get", "/groups", null, 401);
+  const shared = await loginAdmin();
+  assert.equal(shared.user.id, credentialOperator.userId);
+  assert.deepEqual(shared.user.duties, ["IDENTITY", "ACCESS"]);
+  const combined = api(platform, shared);
+  assert.equal(await setPlatformAccess(owner, grant), false);
+  for (const route of ["/users", "/groups", "/group-candidates", "/roles", "/permissions", "/policies"]) {
+    await combined("get", route);
+  }
+  await combined("get", "/users/" + a.userId + "/effective-permissions", null, 403);
+  const temporaryGroup = await combined("post", "/groups", { name: "Combined admin" });
+  await combined("delete", "/groups/" + temporaryGroup.id);
+  assert.equal(await setPlatformAccess(owner, { ...grant, enabled: false }), true);
+  await combined("get", "/groups", null, 401);
+  const restored = await loginAdmin();
+  assert.deepEqual(restored.user.duties, ["IDENTITY"]);
+  await api(platform, restored)("get", "/groups", null, 403);
   await api(platform, null)("get", "/users", null, 401);
   await api(b.scope, access)("get", "/roles", null, 401);
   await api(foreign.scope, access)("get", "/roles", null, 401);

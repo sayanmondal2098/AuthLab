@@ -1,5 +1,5 @@
 import { Component, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { AdminApiError, adminOperations, adminRequest, signIn, signOut, beginOidc, completeOidc, supportsOidc,
+import { AdminApiError, hasDuty, adminOperations, adminRequest, signIn, signOut, beginOidc, completeOidc, supportsOidc,
   type AdminOperation, type AdminSession } from "./admin";
 import { GuidedAdminWorkspace } from "./GuidedAdminWorkspace";
 import { SetupGuide } from "./SetupGuide";
@@ -208,7 +208,7 @@ function App() {
               {theme === "light" ? <Moon size={18} /> : <Sun size={18} />}
             </button>
             {session
-              ? <><span className="signed-in-as">{session.user.duty} · {session.user.email}</span>
+              ? <><span className="signed-in-as">{session.user.duties?.join(" + ") ?? session.user.duty} · {session.user.email}</span>
                   <button className="button secondary sign-out" onClick={() => void handleSignOut()}>Sign out</button></>
               : <div className="avatar" aria-label="Not signed in"><LockKeyhole size={15} /></div>}
           </div>
@@ -344,7 +344,7 @@ function AdminWorkspace({ section, session, onSessionExpired }: {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const available = adminOperations.filter(operation =>
-    operation.duty === session.user.duty && (!operation.platform || session.scope.platform) &&
+    hasDuty(session, operation.duty) && (!operation.platform || session.scope.platform) &&
     (section === "playground" || (section === "policies" && operation.path === "/simulate") ||
       (sectionPaths[section] ?? []).some(path => operation.path.startsWith(path))),
   );

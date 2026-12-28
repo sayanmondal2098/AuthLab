@@ -1392,6 +1392,7 @@ components:
                       - id
                       - email
                       - duty
+                      - duties
                     properties:
                       id:
                         type: string
@@ -1404,6 +1405,14 @@ components:
                           - IDENTITY
                           - ACCESS
                           - REVIEW
+                      duties:
+                        type: array
+                        items:
+                          type: string
+                          enum:
+                            - IDENTITY
+                            - ACCESS
+                            - REVIEW
                   scope:
                     type: object
                     required:

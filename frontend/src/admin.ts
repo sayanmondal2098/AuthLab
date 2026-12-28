@@ -5,9 +5,14 @@ export type AdminSession = {
   token: string;
   sessionId: string;
   expiresAt: string;
-  user: { id: string; email: string; duty: AdminDuty };
+  user: { id: string; email: string; duty: AdminDuty; duties?: AdminDuty[] };
   scope: { tenantId: string; applicationId: string; platform: boolean };
 };
+export function hasDuty(session: AdminSession, duty: AdminDuty) {
+  return session.user.duty === duty || (session.scope.platform && session.user.duty === "IDENTITY" &&
+    duty === "ACCESS" && session.user.duties?.includes("ACCESS") === true);
+}
+
 export type AdminMethod = "get" | "post" | "patch" | "put" | "delete";
 export type AdminOperation = {
   method: AdminMethod;
@@ -113,7 +118,9 @@ function parseSession(data: unknown): AdminSession {
   }
   return {
     token: data.token, sessionId: data.sessionId, expiresAt: data.expiresAt,
-    user: { id: data.user.id, email: data.user.email, duty },
+    user: { id: data.user.id, email: data.user.email, duty,
+      duties: duty === "IDENTITY" && data.scope.platform && Array.isArray(data.user.duties) &&
+        data.user.duties.includes("ACCESS") ? ["IDENTITY", "ACCESS"] : [duty] },
     scope: { tenantId: data.scope.tenantId, applicationId: data.scope.applicationId, platform: data.scope.platform },
   };
 }

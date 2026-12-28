@@ -9,8 +9,25 @@ route metadata or validation. The two public probes remain anonymous.
 ## Manage groups and access
 
 For an isolated demo, run `npm run dev:demo` and use the ACCESS credentials
-in the temporary file. For an existing saved Neon development setup, run
-`npm run db:operator:add` in an interactive terminal. This writes to the
+in the temporary file.
+
+### Use your existing platform admin
+
+On an approved saved development database, run
+`npm run db:operator:access -- grant`. Supply the dedicated provisioning URL
+through the hidden prompt or `AUTHLAB_OPERATOR_URL` and confirm the saved
+IDENTITY email. Restart the console with `npm run dev:saved` and sign in
+with your existing password. You can now open Users and Groups in one session.
+
+Use `npm run db:operator:access -- revoke` to remove the additional grant.
+Each change invalidates the operator's platform sessions and records an audit
+entry. Repeating the same command leaves existing sessions intact. The API
+checks both direct system grants and applicable policies on ACCESS requests.
+Other applications and REVIEW require separate authorization.
+
+### Create a separate operator
+
+Run `npm run db:operator:add` in an interactive terminal. This writes to the
 saved database. Use only an approved target and a dedicated provisioning
 login via `AUTHLAB_OPERATOR_URL` or the hidden prompt. The command checks
 the same host, database and existing platform, requires a new operator email
@@ -63,7 +80,8 @@ name in another application has no effect. Groups and users are tenant-wide.
 | ACCESS | iam.access | Manage groups and members in the platform. Manage custom roles, grants, permissions and policies in the authenticated scope. |
 | REVIEW | iam.review | Read effective permissions and simulate decisions in the authenticated scope. |
 
-Operators are separate accounts with one duty each. Provision them offline
+Operators have one primary duty. Only platform IDENTITY can also hold ACCESS.
+Keep REVIEW independent. Provision operators offline
 and give different people responsibility for incompatible duties. APIs cannot
 convert a normal user into an operator, change system roles, assign reserved
 permissions or reset operator passwords. An operator cannot acquire custom
@@ -139,9 +157,9 @@ creation, the database may be partially initialized; inspect its migration
 state and the named role before deciding how to recover. The scripts do not
 automatically roll back remote changes.
 
-An IDENTITY operator can manage users, profiles and sessions, but cannot
-manage groups, roles or policies. Those operations need a separate ACCESS
-operator provisioned with the trusted operator procedure below. Remote
+IDENTITY covers users, profiles and sessions. For group and role management,
+use the platform ACCESS grant or a separate ACCESS operator as described above.
+Remote
 databases, roles, saved credentials and the experimental auth implementation
 still need independent security review; do not use this build for real services.
 

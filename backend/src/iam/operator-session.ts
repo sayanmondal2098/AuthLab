@@ -95,13 +95,23 @@ export async function createOperatorSession(store: Store, input: z.infer<typeof 
       }
       throw error;
     }
+    const duties = [user.operatorDuty];
+    if (user.operatorDuty === "IDENTITY" && application.platform) {
+      try {
+        await authorize(tx, { tenantId: input.tenantId, applicationId: input.applicationId },
+          secret.digest, "ACCESS", true);
+        duties.push("ACCESS");
+      } catch (error) {
+        if (!(error instanceof Failure && error.status === 403)) throw error;
+      }
+    }
     await tx.auditLog.create({ data: {
       tenantId: input.tenantId, applicationId: input.applicationId,
       actorId: user.tenantMembership.id, action: "operatorSignIn", targetId: session.id, outcome: "success",
     } });
     return {
       token: secret.value, sessionId: session.id, expiresAt,
-      user: { id: user.id, email: user.email, duty: user.operatorDuty },
+      user: { id: user.id, email: user.email, duty: user.operatorDuty, duties },
       scope: { tenantId: input.tenantId, applicationId: input.applicationId, platform: application.platform },
     };
   });

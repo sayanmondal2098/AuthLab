@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { AdminApiError, adminOperations, adminRequest, type AdminOperation, type AdminSession } from "./admin";
+import { AdminApiError, hasDuty, adminOperations, adminRequest, type AdminOperation, type AdminSession } from "./admin";
 
 type Field = {
   key: string;
@@ -249,8 +249,8 @@ export function GuidedAdminWorkspace({ section, session, onSessionExpired }: {
   const actions = useMemo(() => (definition?.actions ?? []).filter(action => {
     const candidate = operation(action.method, action.path);
     if (section === "groups" && !session.scope.platform) return false;
-    return candidate.duty === session.user.duty && (!candidate.platform || session.scope.platform);
-  }), [definition, section, session.scope.platform, session.user.duty]);
+    return hasDuty(session, candidate.duty) && (!candidate.platform || session.scope.platform);
+  }), [definition, section, session]);
   const [records, setRecords] = useState<unknown[]>([]);
   const [lookups, setLookups] = useState<Record<string, Choice[]>>({});
   const [selectedRecord, setSelectedRecord] = useState("");
@@ -264,7 +264,7 @@ export function GuidedAdminWorkspace({ section, session, onSessionExpired }: {
   const [result, setResult] = useState<unknown>();
 
   const availableList = listOperation &&
-    listOperation.duty === session.user.duty && (!listOperation.platform || session.scope.platform)
+    hasDuty(session, listOperation.duty) && (!listOperation.platform || session.scope.platform)
     ? listOperation : undefined;
   const currentAction = actions.find(action => `${action.method} ${action.path}` === selectedAction) ?? actions[0];
   const group = records.filter(isRecord).find(row => row.id === values.groupId);
@@ -309,9 +309,10 @@ export function GuidedAdminWorkspace({ section, session, onSessionExpired }: {
         roleId: "/roles", permissionId: "/permissions", policyId: "/policies", groupId: "/groups", userId: "/group-candidates",
       };
       for (const [key, path] of Object.entries(sources)) {
+        if (key === "userId" && definition.list === "/users") continue;
         if (!actions.some(action => action.fields?.some(field => field.key === key))) continue;
         const source = operation("get", path);
-        if (source.duty !== session.user.duty || (source.platform && !session.scope.platform)) continue;
+        if (!hasDuty(session, source.duty) || (source.platform && !session.scope.platform)) continue;
         let rows: unknown;
         try { rows = path === definition.list ? response : await adminRequest(session, source, {}, ""); }
         catch (lookupError) {
@@ -434,7 +435,7 @@ export function GuidedAdminWorkspace({ section, session, onSessionExpired }: {
 
   return <section className="panel guided-workspace">
     <div className="panel-head">
-      <div><p className="mini-label">{session.user.duty} · {session.scope.platform ? "PLATFORM" : "APPLICATION"}</p>
+      <div><p className="mini-label">{availableList?.duty ?? session.user.duty} · {session.scope.platform ? "PLATFORM" : "APPLICATION"}</p>
         <h2>Manage {section}</h2></div>
       {availableList && <button className="button secondary" disabled={loading || busy} onClick={() => void refresh()}>
         {loading ? "Loading…" : "Refresh list"}

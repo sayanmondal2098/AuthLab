@@ -15,7 +15,7 @@ import { signIn, signOut } from "../backend/src/iam/operator-session.js";
 import { bearer, Failure } from "../backend/src/iam/security.js";
 import { readConfig as readDatabaseConfig } from "../backend/src/platform/config.js";
 import { createDatabase } from "../backend/src/platform/database.js";
-import { addPlatformOperator, issueOperatorSession, setOperatorCredentials } from "./operator.js";
+import { addPlatformOperator, setPlatformAccess, issueOperatorSession, setOperatorCredentials } from "./operator.js";
 
 const directory = "backend/.authlab-remote";
 const file = `${directory}/config.json`;
@@ -509,6 +509,30 @@ export function operatorErrorMessage(error: unknown) {
   }
 }
 
+async function changeSavedAccess(mode: string | undefined) {
+  if (mode !== "grant" && mode !== "revoke") throw new SetupError("Choose grant or revoke.");
+  const saved = await readConfig();
+  if (!saved) throw new SetupError("No saved platform. Run setup first.");
+  const { tenantId, applicationId } = saved;
+  const { input, ask } = terminalQuestions();
+  try {
+    const runtime = neonDirectUrl(saved.databaseUrl);
+    const url = neonDirectUrl(process.env.AUTHLAB_OPERATOR_URL ?? await ask("Dedicated operator URL (hidden)", true));
+    ensureSameDatabase(url, runtime);
+    if (url.username === runtime.username) throw new SetupError("Use a separate provisioning login.");
+    console.log("Saved platform", applicationId, "in tenant", tenantId, "on", url.hostname);
+    const email = (await ask("Existing IDENTITY admin email")).toLowerCase();
+    if (email !== saved.email.toLowerCase()) throw new SetupError("Email does not match the saved administrator.");
+    const { operatorId } = await auditRuntime({ ...saved, databaseUrl: runtime.href });
+    const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url.href, enableChannelBinding: true }) });
+    try {
+      const changed = await setPlatformAccess(db, { tenantId, applicationId, operatorId, enabled: mode === "grant" });
+      console.log(changed ? "Platform ACCESS updated. Sign in again with your existing credentials." : "No change required.");
+    } catch (error) { throw new SetupError(operatorErrorMessage(error)); }
+    finally { await db.$disconnect(); }
+  } finally { input.close(); }
+}
+
 async function addSavedOperator() {
   const saved = await readConfig();
   if (!saved) throw new SetupError("No saved platform. Run setup first.");
@@ -574,6 +598,7 @@ async function main() {
     return;
   }
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new SetupError("Run this script in an interactive terminal.");
+  if (process.argv[2] === "--platform-access") return changeSavedAccess(process.argv[3]);
   if (process.argv.includes("--add-operator")) return addSavedOperator();
   if (process.argv.includes("--prepare-console")) return prepareConsole();
   await ensureNoConflictingEnvironment();

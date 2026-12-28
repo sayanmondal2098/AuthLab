@@ -39,23 +39,32 @@ export async function authorize(tx: Tx, scope: Context, digest: Uint8Array<Array
   platformOnly: boolean, resourceId?: string) {
   const session = await authenticate(tx, scope, digest);
   const actor = session.membership;
-  forbid((platformOnly && !session.application.platform) || actor.user.operatorDuty !== duty);
+  forbid(platformOnly && !session.application.platform);
+  const additionalAccess = session.application.platform && actor.user.operatorDuty === "IDENTITY" && duty === "ACCESS";
+  forbid(actor.user.operatorDuty !== duty && !additionalAccess);
+  // A combined platform admin must retain both grants and pass both sets of policies.
+  if (additionalAccess) await requireDuty(tx, scope, actor.id, actor.userId, "IDENTITY", resourceId);
+  await requireDuty(tx, scope, actor.id, actor.userId, duty, resourceId);
+  return actor.id;
+}
+
+async function requireDuty(tx: Tx, scope: Context, membershipId: string, userId: string,
+  duty: OperatorDuty, resourceId?: string) {
   const code = "iam." + duty.toLowerCase();
   const grant = await tx.userRole.findFirst({ where: {
-    ...scope, membershipId: actor.id, role: {
-      system: true, rolePermissions: { some: { permission: { code } } },
+    ...scope, membershipId, role: {
+      system: true, name: "@" + code, rolePermissions: { some: { permission: { code } } },
     },
   } });
   forbid(!grant);
   const rules = await tx.authorizationPolicy.findMany({ where: { ...scope, enabled: true, permission: { code } } });
-  const groups = await tx.groupMembership.findMany({ where: { membershipId: actor.id } });
+  const groups = await tx.groupMembership.findMany({ where: { membershipId } });
   const profile = await tx.userProfile.findUnique({ where: { tenantId_userId: {
-    tenantId: scope.tenantId, userId: actor.userId,
+    tenantId: scope.tenantId, userId,
   } } });
   forbid(!decide(new Set([code]), rules.map(rule => ({ ...rule, code })), {
-    userId: actor.userId, groups: groups.map(g => g.groupId), locale: profile?.locale,
+    userId, groups: groups.map(g => g.groupId), locale: profile?.locale,
   }, code, { resourceId }));
-  return actor.id;
 }
 
 export function bearer(value?: string) {

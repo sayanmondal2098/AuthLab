@@ -47,7 +47,10 @@ saved database. Do not point it at production.
 
 Sign in with your provisioned AuthLab operator email and password. The setup
 script creates one IDENTITY operator. Create a user if the directory is empty.
-Run `npm run db:operator:add` on an approved saved development target to create an ACCESS or REVIEW operator. Sign out and sign back in with that account. See
+To manage groups, roles, permissions and policies with the same login, run
+`npm run db:operator:access -- grant` once on an approved saved development
+target. Sign in again with the same password. Use `npm run db:operator:add`
+for a separate ACCESS or REVIEW account. See
 [administration](docs/ADMIN.md) and [optional console OIDC](docs/OIDC.md).
 
 ## Run the full stack

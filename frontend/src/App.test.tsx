@@ -131,17 +131,19 @@ describe("console", () => {
     expect(screen.getByText(/no browser errors recorded/i)).toBeInTheDocument();
   });
 
-  it("signs in and creates users through a guided form without persisting the token", async () => {
+  it.each([false, true])("creates users without persisting the token (combined access %s)", async combined => {
     const session = {
       token: "a".repeat(43), sessionId: "11111111-1111-4111-8111-111111111111",
       expiresAt: new Date(Date.now() + 900000).toISOString(),
-      user: { id: "22222222-2222-4222-8222-222222222222", email: "identity@example.invalid", duty: "IDENTITY" },
+      user: { id: "22222222-2222-4222-8222-222222222222", email: "identity@example.invalid", duty: "IDENTITY",
+        duties: combined ? ["IDENTITY", "ACCESS"] : undefined },
       scope: { tenantId: "33333333-3333-4333-8333-333333333333",
         applicationId: "44444444-4444-4444-8444-444444444444", platform: true },
     };
     let created = false;
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/admin/session") return { ok: true, json: async () => ({ data: session }) };
+      if (["/groups", "/group-candidates", "/roles"].some(path => url.endsWith(path))) return { ok: true, json: async () => ({ data: [] }) };
       if (url.endsWith("/users") && init?.method === "POST") {
         created = true;
         return { ok: true, json: async () => ({ data: { id: "66666666-6666-4666-8666-666666666666",
@@ -177,6 +179,13 @@ describe("console", () => {
       headers: expect.objectContaining({ Authorization: `Bearer ${session.token}` }),
     }));
     expect(localStorage.length).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Groups" }));
+    if (combined) {
+      expect(await screen.findByRole("button", { name: "Run task" })).toBeInTheDocument();
+      expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("/groups"), expect.anything());
+    } else {
+      expect(await screen.findByText(/does not provide access to this section/i)).toBeInTheDocument();
+    }
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(fetchMock).toHaveBeenCalledWith("/api/admin/session", expect.objectContaining({
       method: "DELETE", body: JSON.stringify({
