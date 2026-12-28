@@ -279,9 +279,11 @@ async function main() {
     if (existing) {
       const runtimeUrl = neonDirectUrl(existing.databaseUrl);
       ensureSameDatabase(ownerUrl, runtimeUrl);
-      console.log("Verify an administrator for the saved remote database.");
-      const email = z.email().max(320).toLowerCase().parse(await ask("Admin email: "));
-      const password = await ask("Admin password (hidden): ", true);
+      console.log("Enter an existing AuthLab administrator's email and password for this database.");
+      console.log("These are the AuthLab sign-in credentials, not your Neon database credentials.");
+      console.log("The password will not appear as you type; press Enter when finished.");
+      const email = z.email().max(320).toLowerCase().parse(await ask("AuthLab admin email: "));
+      const password = await ask("AuthLab admin password (hidden): ", true);
       if (password.length < 1 || password.length > 256) throw new SetupError("Invalid administrator credentials.");
       await verifyStartupCredentials({ ...existing, databaseUrl: runtimeUrl.href }, email, password);
       console.log(`Tenant: ${existing.tenantId}\nPlatform application: ${existing.applicationId}`);
@@ -292,10 +294,14 @@ async function main() {
     console.log("First-time setup modifies an EMPTY, isolated Neon development database.");
     console.log("It applies migrations, creates a restricted runtime role, and provisions one IDENTITY operator.");
     console.log("Rotate any previously exposed database password before continuing.");
-    const email = z.email().max(320).toLowerCase().parse(await ask("Admin email: "));
-    const password = await ask("New admin password (at least 15 characters, hidden): ", true);
+    console.log("Create an AuthLab administrator: enter an email address you choose, for example admin@example.com.");
+    console.log("Choose a new password of 15 to 256 characters; do not use your Neon database password.");
+    console.log("The password will not appear as you type; press Enter after each entry.");
+    console.log("Keep these AuthLab credentials for future starts and browser sign-in.");
+    const email = z.email().max(320).toLowerCase().parse(await ask("New AuthLab admin email: "));
+    const password = await ask("New AuthLab admin password (hidden): ", true);
     if (password.length < 15 || password.length > 256) throw new SetupError("Password must contain 15 to 256 characters.");
-    if (password !== await ask("Confirm admin password (hidden): ", true)) throw new SetupError("Passwords do not match.");
+    if (password !== await ask("Re-enter AuthLab admin password (hidden): ", true)) throw new SetupError("Passwords do not match.");
     console.log(`Target host: ${ownerUrl.hostname}\nTarget database: ${decodeURIComponent(ownerUrl.pathname.slice(1))}`);
     console.log("Confirm the Neon branch is isolated development, has no sensitive data, and can accept role and schema changes.");
     if (await ask("Type INITIALIZE to approve these remote changes: ") !== "INITIALIZE") {

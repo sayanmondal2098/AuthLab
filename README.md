@@ -61,9 +61,13 @@ Or, in PowerShell 7:
 If an older launcher stops during its dependency check, run `npm ci` from
 the repository root, followed by `node --import tsx database/remote-setup.ts`.
 
-The first run reads the URL from `.env` and prompts for a new operator email
-and password, hiding the password. It asks for confirmation before modifying an
-empty development database: it applies migrations, creates a restricted
+The first run reads the URL from `.env` and asks you to choose an AuthLab
+administrator email address and a new password of 15 to 256 characters. These
+are for AuthLab, not your Neon database credentials. The password stays hidden
+as you type; press Enter and then enter it again to confirm. Keep these
+credentials for later starts and browser sign-in. The script asks for
+confirmation before modifying an empty development database: it applies
+migrations, creates a restricted
 runtime role and provisions an IDENTITY operator. It does not create a Neon
 project or branch. It refuses to initialize a nonempty public schema.
 Every subsequent run prompts for an administrator email and hidden password,
