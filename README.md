@@ -58,6 +58,9 @@ Or, in PowerShell 7:
 ./start-neon.ps1
 ```
 
+If an older launcher stops during its dependency check, run `npm ci` from
+the repository root, followed by `node --import tsx database/remote-setup.ts`.
+
 The first run reads the URL from `.env` and prompts for a new operator email
 and password, hiding the password. It asks for confirmation before modifying an
 empty development database: it applies migrations, creates a restricted
