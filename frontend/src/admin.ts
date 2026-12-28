@@ -76,9 +76,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 async function request(path: string, init: RequestInit = {}) {
   const origin = apiOrigin(import.meta.env.VITE_API_ORIGIN);
-  if (origin && origin !== window.location.origin) {
-    throw new AdminApiError(0, "same_origin_required");
-  }
   const response = await fetch(`${origin}${path}`, {
     cache: "no-store", credentials: "omit", redirect: "error", ...init,
   });

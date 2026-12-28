@@ -1,6 +1,6 @@
 import request from "supertest";
 import { describe, expect, it } from "vitest";
-import { app } from "./app.js";
+import { app, createApp } from "./app.js";
 
 describe("GET /api/health", () => {
   it("reports that the API process is responding", async () => {
@@ -33,5 +33,41 @@ describe("GET /api/health", () => {
     }
     const response = await request(app).post("/api/admin/session").set("Origin", "https://console.example.invalid");
     expect(response.headers["access-control-allow-origin"]).toBeUndefined();
+  });
+
+  it("allows exact-origin preflights for bearer requests without cookies", async () => {
+    const origin = "https://console.example.invalid";
+    const api = createApp(undefined, undefined, undefined, [origin]);
+    const preflight = await request(api).options("/api/admin/session")
+      .set("Origin", origin)
+      .set("Access-Control-Request-Method", "POST")
+      .set("Access-Control-Request-Headers", "authorization,content-type")
+      .expect(204);
+    expect(preflight.headers["access-control-allow-origin"]).toBe(origin);
+    expect(preflight.headers["access-control-allow-methods"]).toContain("POST");
+    expect(preflight.headers["access-control-allow-headers"]).toBe("Authorization, Content-Type");
+    expect(preflight.headers["access-control-allow-credentials"]).toBeUndefined();
+
+    const response = await request(api).post("/api/admin/session")
+      .set("Origin", origin).send({});
+    expect(response.headers["access-control-allow-origin"]).toBe(origin);
+    expect(response.status).toBe(400);
+  });
+
+  it("rejects non-allowlisted origins and preflight headers", async () => {
+    const api = createApp(undefined, undefined, undefined, ["https://console.example.invalid"]);
+    const wrongOrigin = await request(api).options("/api/admin/session")
+      .set("Origin", "https://other.example.invalid")
+      .set("Access-Control-Request-Method", "POST")
+      .set("Access-Control-Request-Headers", "authorization")
+      .expect(403);
+    expect(wrongOrigin.headers["access-control-allow-origin"]).toBeUndefined();
+
+    const wrongHeader = await request(api).options("/api/admin/session")
+      .set("Origin", "https://console.example.invalid")
+      .set("Access-Control-Request-Method", "POST")
+      .set("Access-Control-Request-Headers", "authorization,x-unexpected")
+      .expect(403);
+    expect(wrongHeader.headers["access-control-allow-origin"]).toBeUndefined();
   });
 });

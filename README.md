@@ -96,9 +96,11 @@ Do not use these scripts if mandatory channel binding is required.
 The script prints the tenant and platform application UUIDs. Open
 <http://127.0.0.1:5173/>, select **Users**, and sign in using those UUIDs
 and the email and password you chose. The browser never connects directly to
-Neon. Only local development is supported; do not use this build for real
-services. See the [operator guide](docs/ADMIN.md#using-the-neon-startup-scripts)
-for prerequisites, failures and limitations.
+Neon. The optional Cloud Run and GitHub Pages development deployment is
+described in the [Google Cloud guide](docs/DEPLOY_GCP.md); it still uses
+development data and is not suitable for real services. See the
+[operator guide](docs/ADMIN.md#using-the-neon-startup-scripts) for
+prerequisites, failures and limitations.
 
 ## Develop without Docker
 
@@ -116,10 +118,13 @@ The production build uses relative asset paths and can be served under
 `/AuthLab/`. For a static host on a different origin, set the public
 `VITE_API_ORIGIN` at build time to the canonical HTTPS API origin, without a
 path or trailing slash. Without it, probes use the current origin; the local
-Vite proxy handles them during development. Only the public health and
-readiness endpoints allow cross-origin requests. Console sign-in is same-origin
-and uses provisioned operator credentials; it is separate from ordinary
-end-user OIDC sign-in.
+Vite proxy handles requests during development. The API must set `WEB_ORIGINS`
+to the exact HTTPS frontend origin. The console sends explicit bearer
+authorization headers without cookies; the API allowlists only the required
+methods and `Authorization`/`Content-Type` headers. CORS does not replace
+server-side operator authentication or scope checks. Console sign-in uses
+provisioned operator credentials; it is separate from ordinary end-user
+OIDC sign-in.
 For a local database, copy [.env.example](.env.example) to
 `backend/.env.local` and set `DATABASE_URL` there. Use an isolated development
 database. The root `.env` is ignored by `npm run dev`; only the Neon startup

@@ -6,7 +6,10 @@ import { operatorSessionRouter } from "./iam/operator-session.js";
 import { adminRouter, base } from "./iam/routes.js";
 import type { Database, Store } from "./platform/database.js";
 
-export function createApp(database?: Database, log?: Logger, issuers?: Router) {
+const crossOriginMethods = new Set(["GET", "POST", "PATCH", "PUT", "DELETE"]);
+const crossOriginHeaders = new Set(["authorization", "content-type"]);
+
+export function createApp(database?: Database, log?: Logger, issuers?: Router, webOrigins: readonly string[] = []) {
   const app = express();
   app.disable("x-powered-by");
   app.use((req, res, next) => {
@@ -20,6 +23,36 @@ export function createApp(database?: Database, log?: Logger, issuers?: Router) {
         status: res.statusCode, durationMs: Math.round(performance.now() - started),
       }, "request");
     });
+    next();
+  });
+
+  const allowedOrigins = new Set(webOrigins);
+  app.use((req, res, next) => {
+    const origin = req.get("Origin");
+    if (!origin || !allowedOrigins.has(origin)) {
+      if (req.method === "OPTIONS" && req.get("Access-Control-Request-Method")) {
+        return res.status(403).end();
+      }
+      return next();
+    }
+    if (req.method === "OPTIONS") {
+      const method = req.get("Access-Control-Request-Method")?.toUpperCase();
+      const headers = (req.get("Access-Control-Request-Headers") ?? "")
+        .split(",").map(header => header.trim().toLowerCase()).filter(Boolean);
+      if (!method || !crossOriginMethods.has(method) || headers.some(header => !crossOriginHeaders.has(header))) {
+        return res.status(403).end();
+      }
+      res.vary("Origin");
+      res.set({
+        "Access-Control-Allow-Origin": origin,
+        "Access-Control-Allow-Methods": [...crossOriginMethods].join(", "),
+        "Access-Control-Allow-Headers": "Authorization, Content-Type",
+        "Access-Control-Max-Age": "600",
+      });
+      return res.status(204).end();
+    }
+    res.vary("Origin");
+    res.set("Access-Control-Allow-Origin", origin);
     next();
   });
 

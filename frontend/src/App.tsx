@@ -255,7 +255,7 @@ function App() {
 
 function apiErrorMessage(error: unknown) {
   if (!(error instanceof AdminApiError)) return "Could not reach the API. Check the service and try again.";
-  if (error.code === "same_origin_required") return "Protected console access requires the frontend and API to use the same origin.";
+  if (error.code === "invalid_response") return "The API did not return AuthLab JSON. Check that VITE_API_ORIGIN points to the running API service.";
   if (error.status === 401) return "Sign-in failed or this operator does not have access to that application scope.";
   if (error.status === 403) return "This operator duty is not permitted to perform that operation.";
   if (error.status === 404) return "The requested record was not found in this scope.";
