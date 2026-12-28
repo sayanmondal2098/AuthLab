@@ -4,6 +4,7 @@ import request from "supertest";
 import { createApp } from "../backend/src/app.ts";
 import { requirePermission } from "../backend/src/iam/security.ts";
 import { withScope } from "../backend/src/platform/scope.ts";
+import { existingAccount } from "../database/remote-setup.ts";
 import { issueOpaqueSecret } from "../backend/src/platform/secrets.ts";
 import { addPlatformOperator, issueOperatorSession, setOperatorCredentials } from "../database/operator.ts";
 import { verify as verifyPassword } from "argon2";
@@ -140,6 +141,11 @@ export async function verifyIam({ fixtures, owner, runtime }) {
   assert.ok(candidates.every(item => ![foreign.userId, identity.userId, groups.userId].includes(item.id)
     && Object.keys(item).sort().join() === "active,id,label"));
   const op = { ...platform, duty: "ACCESS", email: randomUUID() + "@example.invalid", password: randomUUID() };
+  assert.deepEqual(await existingAccount(owner, platform.tenantId, credentialInput.email.toUpperCase()),
+    { operatorDuty: "IDENTITY" });
+  assert.equal(await existingAccount(owner, foreign.scope.tenantId, credentialInput.email), null);
+  assert.deepEqual(await existingAccount(owner, platform.tenantId, "updated@example.invalid"), { operatorDuty: null });
+  assert.equal(await existingAccount(owner, platform.tenantId, op.email), null);
   await assert.rejects(addPlatformOperator(owner, { ...op, ...a.scope }));
   await assert.rejects(addPlatformOperator(owner, { ...op, tenantId: foreign.scope.tenantId }));
   await assert.rejects(addPlatformOperator(owner, { ...op, email: "updated@example.invalid" }), { code: "P2002" });

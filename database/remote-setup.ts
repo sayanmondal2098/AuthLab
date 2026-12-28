@@ -464,6 +464,51 @@ function terminalQuestions() {
   return { input, ask };
 }
 
+type NewDuty = "ACCESS" | "REVIEW";
+
+export async function existingAccount(db: PrismaClient, tenantId: string, email: string) {
+  return db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT set_config('authlab.tenant', ${tenantId}, true), set_config('authlab.application', '', true)`;
+    return tx.user.findFirst({
+      where: { tenantId, email: email.toLowerCase() }, select: { operatorDuty: true },
+    });
+  });
+}
+
+export async function askOperatorEmail(
+  duty: NewDuty, ask: (label: string) => Promise<string>,
+  lookup: (email: string) => Promise<{ operatorDuty: string | null } | null>,
+) {
+  while (true) {
+    const input = (await ask("New " + duty + " operator email (blank to cancel)")).trim();
+    if (!input) return;
+    const parsed = z.email().max(320).toLowerCase().safeParse(input);
+    if (!parsed.success) {
+      console.log("Enter a valid email address.");
+      continue;
+    }
+    const account = await lookup(parsed.data);
+    if (!account) return parsed.data;
+    const kind = account.operatorDuty ? "an operator with duty " + account.operatorDuty : "an ordinary user";
+    console.log("This email already belongs to " + kind + " in this tenant. Each operator needs a separate account.");
+    if (account.operatorDuty === duty) console.log("To use that account, cancel and sign in with its existing password.");
+    else console.log("Enter a different email for " + duty + ". No existing account will be changed.");
+  }
+}
+
+export function operatorErrorMessage(error: unknown) {
+  const code = error instanceof Error && "code" in error ? error.code : undefined;
+  switch (code) {
+    case "P2002": return "A record already exists. Check the operator email and reserved role names.";
+    case "P2025": return "The saved platform is missing, disabled or inaccessible. Verify the selected database and scope.";
+    case "P1000": case "28P01": return "The database rejected the provisioning login. Verify the dedicated operator URL.";
+    case "P1001": case "P1002": case "P2024": case "P2028": case "ETIMEDOUT":
+      return "Database connection or transaction timed out. Check Neon availability and retry.";
+    case "P1010": case "42501": return "The provisioning login lacks required database permissions.";
+    default: return "Operator provisioning failed. Check the provisioning login, database permissions and platform setup.";
+  }
+}
+
 async function addSavedOperator() {
   const saved = await readConfig();
   if (!saved) throw new SetupError("No saved platform. Run setup first.");
@@ -475,13 +520,18 @@ async function addSavedOperator() {
     if (url.username === new URL(saved.databaseUrl).username) throw new SetupError("Use a separate provisioning login.");
     console.log("Existing platform", applicationId, "in tenant", tenantId, "on", url.hostname);
     const duty = z.enum(["ACCESS", "REVIEW"]).parse((await ask("Duty (ACCESS or REVIEW)")).toUpperCase());
-    const email = z.email().parse(await ask("New operator email"));
-    const password = await ask("New password (15 to 256 characters, hidden)", true);
-    if (password !== await ask("Repeat password (hidden)", true)) throw new SetupError("Passwords differ.");
     const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url.href, enableChannelBinding: true }) });
     try {
+      const email = await askOperatorEmail(duty, ask, address => existingAccount(db, tenantId, address));
+      if (!email) return;
+      const password = await ask("New password (15 to 256 characters, hidden)", true);
+      if (password.length < 15 || password.length > 256) throw new SetupError("Password must be 15 to 256 characters.");
+      if (password !== await ask("Repeat password (hidden)", true)) throw new SetupError("Passwords differ.");
       const id = await addPlatformOperator(db, { tenantId, applicationId, email, password, duty });
       console.log("Created", duty, "operator", id, "on the saved platform. Sign in with the new email.");
+    } catch (error) {
+      if (error instanceof SetupError) throw error;
+      throw new SetupError(operatorErrorMessage(error));
     } finally { await db.$disconnect(); }
   } finally { input.close(); }
 }

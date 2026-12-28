@@ -18,6 +18,13 @@ and password and creates the account, grant and audit entry atomically.
 It never upgrades an ordinary account. Sign in through `npm run dev:saved`
 with the new operator email. Existing IDENTITY accounts retain their duties.
 
+The command checks each email in the saved tenant before asking for a password.
+If the email is already registered, enter another address or press Enter on
+an empty line to cancel. For example, if your mail provider supports aliases,
+you can use `name+access@example.com` for a separate personal lab account.
+Use a distinct password. For independent oversight, use separate operators
+with independently controlled mailboxes.
+
 1. Sign in as platform ACCESS. Open **Groups**, create a group and select
    **Use record**. Add or remove ordinary members by display name or ID.
    The platform-only `GET /group-candidates` returns IDs, display labels

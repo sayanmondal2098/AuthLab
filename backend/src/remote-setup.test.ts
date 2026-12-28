@@ -1,7 +1,32 @@
 import { describe, expect, it, vi } from "vitest";
-import { chooseSetupMode, confirmRemoteSetup, ensureSameDatabase, neonDirectUrl, neonUrlFromEnv, reconnectExistingSetup, runtimeConnection } from "../../database/remote-setup.js";
+import { askOperatorEmail, operatorErrorMessage, chooseSetupMode, confirmRemoteSetup, ensureSameDatabase, neonDirectUrl, neonUrlFromEnv, reconnectExistingSetup, runtimeConnection } from "../../database/remote-setup.js";
 
 describe("remote development setup", () => {
+  it("re-prompts for an unused operator email without asking for a password", async () => {
+    const ask = vi.fn().mockResolvedValueOnce("invalid").mockResolvedValueOnce("Owner@example.invalid")
+      .mockResolvedValueOnce("member@example.invalid").mockResolvedValueOnce(" Team+Access@example.invalid ");
+    const lookup = vi.fn().mockResolvedValueOnce({ operatorDuty: "IDENTITY" })
+      .mockResolvedValueOnce({ operatorDuty: null }).mockResolvedValueOnce(null);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect(await askOperatorEmail("ACCESS", ask, lookup)).toBe("team+access@example.invalid");
+      expect(lookup).toHaveBeenNthCalledWith(1, "owner@example.invalid");
+      expect(log).toHaveBeenCalledWith(expect.stringContaining("IDENTITY"));
+      expect(log).toHaveBeenCalledWith(expect.stringContaining("ordinary user"));
+      expect(ask).toHaveBeenCalledTimes(4);
+    } finally { log.mockRestore(); }
+  });
+
+  it("allows cancellation and hides database error details", async () => {
+    const lookup = vi.fn();
+    expect(await askOperatorEmail("ACCESS", async () => "", lookup)).toBeUndefined();
+    expect(lookup).not.toHaveBeenCalled();
+    const error = Object.assign(new Error("private connection data"), { code: "P2002" });
+    expect(operatorErrorMessage(error)).toContain("already exists");
+    expect(operatorErrorMessage(error)).not.toContain("private");
+    expect(operatorErrorMessage(new Error("private"))).not.toContain("private");
+  });
+
   it("offers empty-schema and preserve-existing-data setup choices", async () => {
     expect(await chooseSetupMode(async () => "1")).toBe("empty");
     expect(await chooseSetupMode(async () => "2")).toBe("preserve");
