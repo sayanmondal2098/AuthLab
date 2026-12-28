@@ -9,6 +9,7 @@ import { seed } from "./seed.ts";
 import { issueOperatorSession, setOperatorCredentials } from "./operator.ts";
 import { verifyOidc } from "../tests/oidc.mjs";
 import { verifyIam } from "../tests/iam.mjs";
+import { verifyRemoteSetup } from "../tests/remote-setup.mjs";
 import { verify } from "../tests/database.mjs";
 import { z } from "zod";
 
@@ -79,6 +80,7 @@ try {
       await verify({ fixtures, owner, runtime });
       await verifyIam({ fixtures, owner, runtime });
       await verifyOidc({ fixtures, owner, runtime });
+      await verifyRemoteSetup({ admin, target });
     }
   }
   if (command === "ids") {

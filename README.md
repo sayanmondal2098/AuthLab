@@ -32,6 +32,37 @@ npm run compose -- down
 
 This keeps the database volume. Adding `-v` deletes its data.
 
+## Use an isolated Neon development database
+
+With Node.js 24 and npm installed, run one script from the repository root:
+
+```sh
+bash start-neon.sh
+```
+
+Or, in PowerShell 7:
+
+```powershell
+./start-neon.ps1
+```
+
+The first run prompts privately for a **direct**, TLS-enabled Neon owner URL
+and new operator credentials. It asks for confirmation before modifying an
+empty development database: it applies migrations, creates a restricted
+runtime role and provisions an IDENTITY operator. It does not create a Neon
+project or branch. It refuses to initialize a nonempty public schema.
+Subsequent runs use the restricted runtime connection saved in
+`backend/.authlab-remote/config.json`, a Git-ignored private file. The owner
+connection and operator password are not saved. Protect the file and remove
+or revoke the runtime role if the connection is exposed.
+
+The script prints the tenant and platform application UUIDs. Open
+<http://127.0.0.1:5173/>, select **Users**, and sign in using those UUIDs
+and the email and password you chose. The browser never connects directly to
+Neon. Only local development is supported; do not use this build for real
+services. See the [operator guide](docs/ADMIN.md#using-the-neon-startup-scripts)
+for prerequisites, failures and limitations.
+
 ## Develop without Docker
 
 Use Node.js 24.x (also supported by the root manifest are 22.x from 22.13
