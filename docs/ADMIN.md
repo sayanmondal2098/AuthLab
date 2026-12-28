@@ -33,14 +33,62 @@ permissions or reset operator passwords. An operator cannot acquire custom
 permissions through the ordinary user or group APIs. Protect the privileged
 provisioning connection independently from the API.
 
+## Sign in to the local console
+
+The local console accepts a provisioned operator's email and password together
+with the tenant and application UUIDs. The operator must have a live membership
+and the matching `iam.identity`, `iam.access` or `iam.review` system grant in
+that application. Sessions expire after 15 minutes, remain only in browser
+memory, and can be revoked with **Sign out**. Refreshing the page requires
+signing in again. The browser does not store the password or session token in
+local storage.
+
+For the local Compose database, start the stack and list the seeded tenant and
+application IDs:
+
+```sh
+npm run compose -- up --build --wait
+npm run db:ids
+```
+
+Create a platform operator using PowerShell 7.1 or newer. The password is read
+masked and piped as JSON on stdin; it is not a command-line argument. Replace
+the tenant UUID with one from `db:ids`. Create the platform UUID once per
+tenant and reuse it for every operator in that tenant; each operator gets a
+new user UUID.
+
+```powershell
+$tenant = Read-Host "Tenant UUID"
+$platform = Read-Host "Existing platform UUID (leave blank to create one)"
+if ([string]::IsNullOrWhiteSpace($platform)) { $platform = [guid]::NewGuid().ToString() }
+Write-Host "Reuse this platform UUID for other operators in the tenant: $platform"
+$operator = [guid]::NewGuid().ToString()
+$email = Read-Host "Operator email"
+$password = Read-Host "Operator password" -MaskInput
+try {
+  ConvertTo-Json -Compress -InputObject @($email, $password) |
+    npm run db:operator -- $tenant $platform IDENTITY $operator platform
+} finally {
+  Remove-Variable password -ErrorAction SilentlyContinue
+}
+```
+
+Open <http://127.0.0.1:5173/>, select **Users**, and sign in with the tenant
+and platform UUIDs, email and password. `db:operator` supports the
+`IDENTITY`, `ACCESS` and `REVIEW` duties; provision a separate operator for
+each incompatible duty. Use `npm run db:scope -- <tenant> <application>
+<duty> <operator>` to grant an existing operator a role in a seeded application
+before signing in to that application. These local commands use the isolated
+Compose database owner and never print session tokens. They do not provision
+operators in production.
+
 The operator-only provisioning module also supports setting an existing
 operator's email and Argon2id password through a privileged, tenant-scoped
 transaction. It revokes earlier credentials and invalidates existing sessions.
 Its `credentials` CLI accepts the tenant, platform application and operator
 IDs as arguments, and an `[email, password]` JSON array through standard
 input; never put the password in arguments, logs or version control. This
-does not enable interactive operator sign-in, and this provisioning flow
-has not yet been verified against an isolated PostgreSQL instance.
+privileged procedure remains separate from local console bootstrap.
 
 ## Obtain a short-lived operator session
 

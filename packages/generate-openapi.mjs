@@ -29,6 +29,12 @@ const output = {
   Decision: object({ allowed: boolean, conflict: boolean }),
   Reset: object({ reset: boolean }),
   Count: object({ count: { type: "integer" } }),
+  Session: object({
+    token: string, sessionId: uuid, expiresAt: date,
+    user: object({ id: uuid, email: string, duty: { type: "string", enum: ["IDENTITY", "ACCESS", "REVIEW"] } }),
+    scope: object({ tenantId: uuid, applicationId: uuid, platform: boolean }),
+  }),
+  SignedOut: object({ signedOut: boolean }),
 };
 output.Users = array(output.User);
 function response(description, schema) {
@@ -67,5 +73,24 @@ for (const r of operations) {
     op.requestBody = { required: true, content: { "application/json": { schema } } };
   }
 }
+spec.paths["/api/admin/session"] = {
+  post: {
+    operationId: "operatorSignIn", tags: ["ADMINISTRATION"],
+    summary: "Sign in to the administrative console",
+    requestBody: { required: true, content: { "application/json": { schema: object({
+      tenantId: uuid, applicationId: uuid, email: { type: "string", format: "email", maxLength: 320 },
+      password: { type: "string", minLength: 1, maxLength: 256, writeOnly: true },
+    }) } } },
+    responses: { 200: reference("responses", "Session"), default: reference("responses", "AdminError") },
+  },
+  delete: {
+    operationId: "operatorSignOut", tags: ["ADMINISTRATION"], security: [{ session: [] }],
+    summary: "Revoke the current administrative session",
+    requestBody: { required: true, content: { "application/json": { schema: object({
+      tenantId: uuid, applicationId: uuid,
+    }) } } },
+    responses: { 200: reference("responses", "SignedOut"), default: reference("responses", "AdminError") },
+  },
+};
 writeFileSync(file, stringify(spec, { aliasDuplicateObjects: false, lineWidth: 110 }));
 console.log("Documented", operations.length, "administrative operations");

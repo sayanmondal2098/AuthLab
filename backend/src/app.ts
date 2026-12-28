@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import express, { type Router, type ErrorRequestHandler } from "express";
 import type { Logger } from "pino";
 import { operations } from "./iam/index.js";
+import { operatorSessionRouter } from "./iam/operator-session.js";
 import { adminRouter, base } from "./iam/routes.js";
 import type { Database, Store } from "./platform/database.js";
 
@@ -42,7 +43,9 @@ export function createApp(database?: Database, log?: Logger, issuers?: Router) {
   });
 
   if (issuers) app.use(issuers);
-  app.use(base, adminRouter(operations, database && "scoped" in database ? database as Store : undefined));
+  const store = database && "scoped" in database ? database as Store : undefined;
+  app.use(operatorSessionRouter(store));
+  app.use(base, adminRouter(operations, store));
 
   app.use((_req, res) => {
     res.status(404).json({ error: "not_found", requestId: res.locals.requestId });

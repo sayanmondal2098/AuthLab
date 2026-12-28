@@ -93,7 +93,8 @@ The [OIDC issuer](../backend/src/oidc/provider.ts) uses `oidc-provider` and
 tenant-scoped PostgreSQL state. Configured tenants expose discovery and JWKS,
 authorization code with PKCE, ID tokens, refresh rotation and revocation.
 It supports public clients and ordinary users only; interactive operator
-sign-in is not implemented. Client credentials, administrator-approved client
+sign-in is handled separately by the scoped administrative API, not by the
+tenant OIDC issuer. Client credentials, administrator-approved client
 registration, MFA and SAML remain incomplete. This subset has not been
 formally conformance-tested and must not be used to protect real services.
 

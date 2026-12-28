@@ -6,15 +6,18 @@ import pg from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../backend/src/generated/client.ts";
 import { seed } from "./seed.ts";
+import { issueOperatorSession, setOperatorCredentials } from "./operator.ts";
 import { verifyOidc } from "../tests/oidc.mjs";
 import { verifyIam } from "../tests/iam.mjs";
 import { verify } from "../tests/database.mjs";
+import { z } from "zod";
 
 const command = process.argv[2];
 const testing = command === "test";
 const password = process.env.AUTHLAB_LOCAL_PASSWORD;
 const runtimeSecret = process.env.AUTHLAB_RUNTIME_PASSWORD;
-if (!["test", "init", "seed"].includes(command) || !password || !/^[a-f0-9]{64}$/.test(runtimeSecret ?? "")) {
+if (!["test", "init", "seed", "ids", "provision", "scope"].includes(command) ||
+    !password || !/^[a-f0-9]{64}$/.test(runtimeSecret ?? "")) {
   throw new Error("Use the local Compose database commands");
 }
 
@@ -78,7 +81,45 @@ try {
       await verifyOidc({ fixtures, owner, runtime });
     }
   }
-  console.log("Local database " + command + " complete");
+  if (command === "ids") {
+    const tenants = await owner.tenant.findMany({ select: { id: true, slug: true }, orderBy: { slug: "asc" } });
+    const applications = await owner.application.findMany({
+      select: { id: true, tenantId: true, slug: true, platform: true }, orderBy: { slug: "asc" },
+    });
+    console.log(JSON.stringify({ tenants, applications }, null, 2));
+  } else if (command === "provision") {
+    if (process.stdin.isTTY) throw new Error("Pipe operator credentials as a JSON [email, password] array");
+    const [tenantId, applicationId, duty, operatorId, kind] = process.argv.slice(3);
+    if (kind !== "platform") throw new Error("Local bootstrap only provisions platform operators");
+    const [email, operatorPassword] =
+      z.tuple([z.string(), z.string()]).parse(JSON.parse(readFileSync(0, "utf8")));
+    const input = z.strictObject({
+      tenantId: z.uuid(), applicationId: z.uuid(),
+      duty: z.enum(["IDENTITY", "ACCESS", "REVIEW"]), operatorId: z.uuid(),
+      email: z.email().max(320).toLowerCase(), password: z.string().min(15).max(256),
+    }).parse({ tenantId, applicationId, duty, operatorId, email, password: operatorPassword });
+    const issued = await issueOperatorSession(owner, {
+      tenantId: input.tenantId, applicationId: input.applicationId,
+      duty: input.duty, operatorId: input.operatorId, platform: true,
+    });
+    await setOperatorCredentials(owner, {
+      tenantId: input.tenantId, applicationId: input.applicationId, operatorId: input.operatorId,
+      email: input.email, password: input.password,
+    });
+    await owner.session.update({ where: { id: issued.sessionId }, data: { revokedAt: new Date() } });
+    console.log("Local operator provisioned for tenant " + input.tenantId + " and application " + input.applicationId);
+  } else if (command === "scope") {
+    const [tenantId, applicationId, duty, operatorId] = process.argv.slice(3);
+    const input = z.strictObject({
+      tenantId: z.uuid(), applicationId: z.uuid(),
+      duty: z.enum(["IDENTITY", "ACCESS", "REVIEW"]), operatorId: z.uuid(),
+    }).parse({ tenantId, applicationId, duty, operatorId });
+    const issued = await issueOperatorSession(owner, { ...input, platform: false });
+    await owner.session.update({ where: { id: issued.sessionId }, data: { revokedAt: new Date() } });
+    console.log("Local operator scope granted for application " + input.applicationId);
+  } else {
+    console.log("Local database " + command + " complete");
+  }
 } finally {
   await Promise.all([runtime.$disconnect(), owner.$disconnect(), operator.end()]);
   try {

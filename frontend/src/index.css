@@ -63,6 +63,10 @@ h1, h2, h3 { font-family: "Manrope", sans-serif; }
 .button { min-height: 37px; padding: 0 13px; border-radius: 7px; display: inline-flex; gap: 8px; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; }
 .secondary { background: var(--surface); border: 1px solid var(--border); color: var(--text); }
 .secondary:hover { border-color: #b6a9ec; }
+.primary { background: #7058d4; border: 1px solid #7058d4; color: #fff; }
+.primary:hover:not(:disabled) { background: #5e47bd; }
+.sign-out { min-height: 32px; }
+.signed-in-as { max-width: 250px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 10px; font-weight: 700; white-space: nowrap; }
 .welcome-banner { min-height: 229px; overflow: hidden; position: relative; border-radius: 12px; color: #fff; background: linear-gradient(110deg, #302658 1%, #4d397f 55%, #7557b5 100%); }
 .welcome-copy { position: relative; z-index: 2; padding: 30px 35px; max-width: 520px; }
 .banner-kicker { color: #c1b2f3; font-size: 9px; font-weight: 700; letter-spacing: 1.35px; }
@@ -143,6 +147,24 @@ td { padding: 14px; color: var(--muted); border-top: 1px solid var(--border); }
 .health-list li p { margin: 5px 0 0; color: var(--muted); line-height: 1.6; }
 .health-list li > span, .health-list time { flex-shrink: 0; color: var(--muted); font-weight: 700; }
 .health-empty { color: var(--muted); font-size: 11px; }
+.sign-in-panel { max-width: 620px; margin: 0 auto; padding: 25px; }
+.sign-in-form { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.sign-in-form label, .admin-controls label { display: grid; gap: 6px; color: var(--muted); font-size: 10px; font-weight: 700; }
+.sign-in-form input, .admin-controls input, .admin-controls select, .admin-controls textarea {
+  width: 100%; min-height: 38px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 7px;
+  color: var(--text); background: var(--surface); font-size: 11px;
+}
+.sign-in-form .config-error, .sign-in-form button { grid-column: 1 / -1; }
+.admin-workspace { padding: 24px; }
+.admin-controls { display: grid; gap: 13px; max-width: 760px; }
+.admin-controls select { font-weight: 500; }
+.admin-controls textarea { min-height: 125px; resize: vertical; font-family: ui-monospace, monospace; font-weight: 400; }
+.admin-controls small { color: var(--subtle); font-size: 9px; font-weight: 400; }
+.admin-controls .button { justify-self: start; }
+.response-panel { margin-top: 22px; padding-top: 17px; border-top: 1px solid var(--border); }
+.response-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 11px; font-size: 11px; }
+.response-heading code { color: var(--muted); font-size: 10px; }
+.json-output { max-height: 440px; overflow: auto; padding: 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--soft); color: var(--text); font-size: 10px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .browser-alert { margin-bottom: 16px; padding: 12px; border-radius: 8px; background: var(--active); font-size: 11px; }
 .browser-alert button { border: 0; padding: 0; background: transparent; color: var(--accent); font-weight: 700; text-decoration: underline; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
@@ -163,5 +185,6 @@ td { padding: 14px; color: var(--muted); border-top: 1px solid var(--border); }
   .status-card { min-height: auto; padding: 14px; }.status-top { margin-bottom: 8px; }.status-icon { width: 29px; height: 29px; }
   .content-grid { grid-template-columns: 1fr; }.footer { flex-direction: column; }.unavailable-panel { padding: 26px; }
   .table-controls { flex-direction: column; }.search-field { width: 100%; }.filter-field select { width: 100%; }
+  .sign-in-form { grid-template-columns: 1fr; }.signed-in-as { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .sidebar { transition: none; } }
