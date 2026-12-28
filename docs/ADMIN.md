@@ -65,9 +65,11 @@ their ACLs. The file remains a secret even though Git ignores it. The owner
 URL and administrator password are not written to that configuration file;
 the owner URL remains in `.env`.
 
-Later runs check that `.env` still targets the saved database, then start using
-the saved restricted connection without prompting for credentials, creating
-another operator or applying migrations. Sign in through the browser. For a
+Later runs check that `.env` still targets the saved database and prompt for an
+administrator email and hidden password. They verify the credentials against
+the saved tenant and application before starting with the restricted connection,
+without creating another operator or applying migrations. The temporary
+verification session is immediately revoked. Sign in through the browser. For a
 different database, first stop the app and preserve or securely remove the
 specific saved configuration, then run setup again. An existing public schema
 is never reset, overwritten or

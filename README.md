@@ -66,10 +66,11 @@ and password, hiding the password. It asks for confirmation before modifying an
 empty development database: it applies migrations, creates a restricted
 runtime role and provisions an IDENTITY operator. It does not create a Neon
 project or branch. It refuses to initialize a nonempty public schema.
-Subsequent runs check `.env` targets the same database and use the restricted
-runtime connection saved in `backend/.authlab-remote/config.json`, a Git-ignored
-private file. The administrator password is not saved there. Protect both files
-and revoke exposed credentials.
+Every subsequent run prompts for an administrator email and hidden password,
+verifies them before starting, checks `.env` targets the same database, and uses
+the restricted runtime connection saved in `backend/.authlab-remote/config.json`,
+a Git-ignored private file. The administrator password is not saved there.
+Protect both files and revoke exposed credentials.
 
 The scripts convert pooled Neon endpoints to direct endpoints and use verified
 TLS. Because the PostgreSQL driver cannot enforce `channel_binding=require`,
