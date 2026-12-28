@@ -5,7 +5,7 @@ import request from "supertest";
 import { createApp } from "../backend/src/app.ts";
 import { readConfig } from "../backend/src/platform/config.ts";
 import { createDatabase } from "../backend/src/platform/database.ts";
-import { reconnectExistingSetup, setup, verifyStartupCredentials } from "../database/remote-setup.ts";
+import { auditRuntime, reconnectExistingSetup, setup, verifyStartupCredentials } from "../database/remote-setup.ts";
 
 export async function verifyRemoteSetup({ admin, target }) {
   const database = "authlab_setup_" + randomBytes(8).toString("hex");
@@ -28,6 +28,9 @@ export async function verifyRemoteSetup({ admin, target }) {
     const password = randomBytes(24).toString("base64url");
     const config = await setup(url, email, password, "empty", createdRole => { role = createdRole; });
     assert.equal(new URL(config.databaseUrl).username, role);
+    assert.equal((await auditRuntime(config)).count, 32);
+    await assert.rejects(auditRuntime({ ...config, applicationId: randomUUID() }), /platform/);
+    await assert.rejects(auditRuntime({ ...config, databaseUrl: url.href }), /runtime login/);
     await assert.rejects(setup(url, email, password), /public schema is not empty/i);
 
     let rejectedRole;

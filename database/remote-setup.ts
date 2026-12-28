@@ -10,6 +10,7 @@ import pg from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { z } from "zod";
 import { PrismaClient } from "../backend/src/generated/client.js";
+import { consoleProvider } from "../backend/src/iam/console-oidc.js";
 import { signIn, signOut } from "../backend/src/iam/operator-session.js";
 import { bearer, Failure } from "../backend/src/iam/security.js";
 import { readConfig as readDatabaseConfig } from "../backend/src/platform/config.js";
@@ -394,8 +395,112 @@ export async function chooseSetupMode(ask: (label: string) => Promise<string>): 
   }
 }
 
+// Never use the migration login or perform a sign-in during a runtime audit.
+export async function auditRuntime(saved: z.infer<typeof configSchema>) {
+  const url = new URL(saved.databaseUrl);
+  if (!/^authlab_run_[a-f0-9]{16}$/.test(url.username)) throw new SetupError("Expected a generated runtime login.");
+  const db = new pg.Client({ connectionString: url.href, enableChannelBinding: true,
+    connectionTimeoutMillis: 12000, query_timeout: 10000 });
+  try {
+    await db.connect();
+    await db.query("BEGIN READ ONLY");
+    const role = await db.query(`
+      SELECT current_user = $1 AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication
+        OR EXISTS (SELECT 1 FROM pg_auth_members WHERE member=r.oid)
+        OR EXISTS (SELECT 1 FROM pg_class WHERE relowner=r.oid AND relnamespace='public'::regnamespace)
+        OR has_schema_privilege('public','CREATE') OR has_database_privilege(current_database(),'CREATE')
+      ) AS restricted FROM pg_roles r WHERE rolname=current_user`, [url.username]);
+    if (!role.rows[0]?.restricted) throw new SetupError("Unsafe runtime privileges or unexpected user.");
+    const result = await db.query(`
+      SELECT relname, relrowsecurity AND relforcerowsecurity AND row_security_active(oid) AS protected,
+        ARRAY(SELECT privilege FROM unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER'])
+          AS privilege WHERE has_table_privilege(c.oid,privilege)) AS grants
+      FROM pg_class c WHERE relnamespace='public'::regnamespace AND relkind IN ('r','p')`);
+    for (const name of authlabTables) {
+      const table = result.rows.find(row => row.relname === name);
+      const expected = name === "Tenant" ? "SELECT" : ["AuditLog", "SecurityEvent", "LoginAttempt"].includes(name)
+        ? "SELECT,INSERT" : "SELECT,INSERT,UPDATE,DELETE";
+      if (!table?.protected || table.grants.join() !== expected) {
+        throw new SetupError("Missing table, incorrect grants or inactive RLS on " + name);
+      }
+    }
+    if (result.rows.some(row => !authlabTables.includes(row.relname) && row.grants.length)) {
+      throw new SetupError("Unexpected access to other public tables.");
+    }
+    if ((await db.query('SELECT 1 FROM public."User" LIMIT 1')).rowCount) throw new SetupError("Unscoped user visible.");
+    await db.query("SELECT set_config('authlab.tenant',$1,true),set_config('authlab.application',$2,true)",
+      [saved.tenantId, saved.applicationId]);
+    const check = await db.query(`
+      SELECT EXISTS (SELECT 1 FROM public."Application" WHERE id=$1 AND platform AND "disabledAt" IS NULL) AS platform,
+        (SELECT DISTINCT u.id FROM public."User" u JOIN public."TenantMembership" m ON m."userId"=u.id
+        JOIN public."UserRole" ur ON ur."membershipId"=m.id
+        JOIN public."Role" r ON r.id=ur."roleId" AND r.system
+        JOIN public."RolePermission" rp ON rp."roleId"=r.id
+        JOIN public."Permission" p ON p.id=rp."permissionId" AND p.code='iam.identity'
+        WHERE u.email=$2 AND u."operatorDuty"='IDENTITY' AND u."disabledAt" IS NULL
+          AND m."suspendedAt" IS NULL AND ur."applicationId"=$1) AS operator`, [saved.applicationId, saved.email]);
+    if (!check.rows[0].platform || !check.rows[0].operator) throw new SetupError("Saved platform or identity operator grant unavailable.");
+    await db.query("ROLLBACK");
+    return { count: authlabTables.length, operatorId: z.uuid().parse(check.rows[0].operator) };
+  } finally { await db.end().catch(() => {}); }
+}
+
+function terminalQuestions() {
+  let showInput = true;
+  const output = new Writable({ write(chunk, _encoding, callback) {
+    if (showInput) process.stdout.write(chunk);
+    callback();
+  } });
+  const input = createInterface({ input: process.stdin, output, terminal: true });
+  const ask = async (label: string, secret = false) => {
+    console.log(label);
+    showInput = !secret;
+    try {
+      const answer = await input.question("");
+      return secret ? answer : answer.trim();
+    }
+    finally { showInput = true; if (secret) process.stdout.write("\n"); }
+  };
+  return { input, ask };
+}
+
+async function prepareConsole() {
+  await privateDirectory();
+  const saved = await readConfig();
+  if (!saved) throw new SetupError("No saved runtime configuration.");
+  const { operatorId } = await auditRuntime({ ...saved, databaseUrl: neonDirectUrl(saved.databaseUrl).href });
+  const { input, ask } = terminalQuestions();
+  try {
+    const redirectUri = "https://sayanmondal2098.github.io/AuthLab/";
+    console.log("Register this exact redirect with the trusted public S256 PKCE client:", redirectUri);
+    const issuer = await ask("Trusted HTTPS issuer");
+    const clientId = await ask("Public client ID");
+    const subject = await ask("Verified subject for this client and operator (hidden)", true);
+    if (subject.trim() !== subject || !subject || subject.length > 255) throw new SetupError("Invalid subject.");
+    const raw = JSON.stringify({ issuer, clientId, redirectUri, tenantId: saved.tenantId,
+      applicationId: saved.applicationId, operators: [{ subject, operatorId }] });
+    try {
+      await consoleProvider(raw, true).discover();
+    } catch {
+      throw new SetupError("Check the exact issuer and its public client, HTTPS and S256 discovery metadata.");
+    }
+    const fileName = directory + "/console-oidc.json";
+    await writeFile(fileName, raw, { mode: 0o600, flag: "wx" });
+    console.log("Prepared private operator mapping at", fileName, "for review. No cloud changes made.");
+  } finally { input.close(); }
+}
+
 async function main() {
+  if (process.argv.includes("--audit-only")) {
+    const saved = await readConfig();
+    if (!saved) throw new SetupError("No saved runtime configuration.");
+    const { count } = await auditRuntime({ ...saved, databaseUrl: neonDirectUrl(saved.databaseUrl).href });
+    console.log("Read-only audit passed. Restricted runtime, forced RLS and grants on", count,
+      "tables, unscoped user denial, platform and operator grant verified.");
+    return;
+  }
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new SetupError("Run this script in an interactive terminal.");
+  if (process.argv.includes("--prepare-console")) return prepareConsole();
   await ensureNoConflictingEnvironment();
   if (process.argv.includes("--saved-only")) {
     const saved = await readConfig();
@@ -427,21 +532,7 @@ async function main() {
   console.log("Using verified TLS and opportunistic channel binding; channel binding is not mandatory.");
   await privateDirectory();
   const existing = await readConfig();
-  let showInput = true;
-  const output = new Writable({ write(chunk, _encoding, callback) {
-    if (showInput) process.stdout.write(chunk);
-    callback();
-  } });
-  const input = createInterface({ input: process.stdin, output, terminal: true });
-  const ask = async (label: string, secret = false) => {
-    console.log(label);
-    showInput = !secret;
-    try {
-      const answer = await input.question("");
-      return secret ? answer : answer.trim();
-    }
-    finally { showInput = true; if (secret) process.stdout.write("\n"); }
-  };
+  const { input, ask } = terminalQuestions();
   try {
     if (existing) {
       const runtimeUrl = neonDirectUrl(existing.databaseUrl);

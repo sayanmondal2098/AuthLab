@@ -15,7 +15,7 @@ const completion = z.strictObject({
   code: z.string().min(1).max(4096), iss: z.string().optional(),
 });
 
-export function consoleOidc(store: Store, raw: string, production: boolean, transport?: oidc.CustomFetch) {
+export function consoleProvider(raw: string, production: boolean, transport?: oidc.CustomFetch) {
   const config = settings.parse(JSON.parse(raw));
   const { tenantId, applicationId, issuer, clientId, redirectUri } = config;
   const redirect = new URL(redirectUri);
@@ -28,18 +28,31 @@ export function consoleOidc(store: Store, raw: string, production: boolean, tran
     new Set(config.operators.map(binding => binding.subject)).size !== config.operators.length) {
     throw new Error("Invalid console issuer settings");
   }
-  const router = Router();
   let cached: oidc.Configuration | undefined;
   const discover = async () => {
     if (!cached) {
       const discovered = await oidc.discovery(provider, clientId, { token_endpoint_auth_method: "none" },
         oidc.None(), { execute: [oidc.enableNonRepudiationChecks], timeout: 8,
           ...(transport ? { [oidc.customFetch]: transport } : {}) });
-      if (discovered.serverMetadata().issuer !== issuer) throw new Error("Unexpected issuer");
+      const metadata = discovered.serverMetadata();
+      const endpoints = [metadata.authorization_endpoint, metadata.token_endpoint, metadata.jwks_uri];
+      if (metadata.issuer !== issuer || endpoints.some(endpoint => !endpoint || new URL(endpoint).protocol !== "https:") ||
+          !metadata.response_types_supported?.includes("code") ||
+          (metadata.code_challenge_methods_supported && !metadata.code_challenge_methods_supported.includes("S256")) ||
+          (metadata.token_endpoint_auth_methods_supported && !metadata.token_endpoint_auth_methods_supported.includes("none"))) {
+        throw new Error("Provider must support HTTPS, authorization code and public S256 PKCE");
+      }
       cached = discovered;
     }
     return cached;
   };
+  return { config, discover };
+}
+
+export function consoleOidc(store: Store, raw: string, production: boolean, transport?: oidc.CustomFetch) {
+  const { config, discover } = consoleProvider(raw, production, transport);
+  const { tenantId, applicationId, issuer, clientId, redirectUri } = config;
+  const router = Router();
   const path = "/api/admin/oidc";
   router.get(path, (_req, res) => res.json({ data: { redirectUri } }));
   router.post(path + "/start", async (req, res) => {

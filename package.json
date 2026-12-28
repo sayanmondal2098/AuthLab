@@ -10,6 +10,8 @@
     "frontend"
   ],
   "scripts": {
+    "oidc:prepare": "node --import tsx database/remote-setup.ts --prepare-console",
+    "db:audit-saved": "node --import tsx database/remote-setup.ts --audit-only",
     "dev:saved": "node --import tsx database/remote-setup.ts --saved-only",
     "dev:demo": "node --import tsx database/demo.mjs",
     "test:local": "node --import tsx database/demo.mjs --test",

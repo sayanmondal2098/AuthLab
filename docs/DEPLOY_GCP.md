@@ -86,7 +86,10 @@ cold starts before approving changes to resources.
    migrations separately through a direct owner connection. Recheck runtime
    grants. Never use the owner in the API or Actions. Rotate exposed credentials
    before use. Keep the runtime login separate from the history reader.
-5. Provision the operator, application, public OAuth clients and exact HTTPS
+5. For a saved setup, run `npm run db:audit-saved` to verify the restricted
+   login. Use `npm run oidc:prepare` after registering the console client to
+   prepare its private operator mapping. Both use read-only Neon transactions.
+6. Provision the operator, application, public OAuth clients and exact HTTPS
    redirect records offline. Configure [OIDC](OIDC.md), with a separate
    trusted operator issuer and public PKCE client. Register the console
    redirect above exactly, including the trailing slash. Bind issuer subjects

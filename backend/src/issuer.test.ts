@@ -1,6 +1,7 @@
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { consoleProvider } from "./iam/console-oidc.js";
 import { readRing, rotate } from "./oidc/keys.js";
 import { tenantIssuer, verifyTenantAccessToken } from "./platform/issuer.js";
 import { DisabledEmailProvider, LocalEnvironmentSecretProvider } from "./platform/providers.js";
@@ -8,6 +9,28 @@ import { DisabledEmailProvider, LocalEnvironmentSecretProvider } from "./platfor
 const base = "https://identity.example.invalid";
 const tenantA = "1fef4423-f44a-4304-b7bd-62e544399a11";
 const tenantB = "30a7fcdd-648e-4e8d-a8d1-c5311db27a22";
+
+describe("console discovery", () => {
+  const config = JSON.stringify({
+    issuer: base, clientId: "console", redirectUri: "https://console.example.invalid/",
+    tenantId: tenantA, applicationId: tenantB, operators: [{ subject: "operator", operatorId: tenantB }],
+  });
+  const metadata = {
+    issuer: base, authorization_endpoint: base + "/auth", token_endpoint: base + "/token",
+    jwks_uri: base + "/keys", response_types_supported: ["code"],
+    code_challenge_methods_supported: ["S256"], token_endpoint_auth_methods_supported: ["none"],
+  };
+  it("accepts public PKCE discovery and rejects incompatible providers", async () => {
+    const provider = (changes: object) => consoleProvider(config, true, async () =>
+      Response.json({ ...metadata, ...changes })).discover();
+    await expect(provider({})).resolves.toBeDefined();
+    for (const change of [{ token_endpoint: "http://example.invalid/token" }, { jwks_uri: undefined },
+      { response_types_supported: ["id_token"] }, { code_challenge_methods_supported: ["plain"] },
+      { token_endpoint_auth_methods_supported: ["client_secret_basic"] }]) {
+      await expect(provider(change)).rejects.toThrow();
+    }
+  });
+});
 
 describe("tenant issuer boundaries", () => {
   it("uses the immutable tenant identifier and rejects noncanonical inputs", () => {

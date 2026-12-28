@@ -8,6 +8,30 @@ Register the exact console URL including any GitHub Pages path and trailing
 slash. For local development a loopback HTTP redirect is also supported.
 The server must be able to reach discovery, JWKS and the token endpoint.
 
+### Prepare the deployment mapping
+
+For a saved Neon setup, run `npm run db:audit-saved` from the repository
+root to check the generated runtime login in a read-only transaction. The
+check covers elevated privileges, public table grants, forced RLS, unscoped
+user denial and the saved platform IDENTITY grant. It does not check Prisma
+history or exercise writes. The root owner URL is never used.
+
+Register `https://sayanmondal2098.github.io/AuthLab/` at the trusted issuer.
+Obtain the exact subject for the registered client from the provider through
+a trusted channel. A wrong subject can give another person operator access.
+Run `npm run oidc:prepare` in a private terminal. Enter the HTTPS issuer,
+public client ID and verified subject. Do not paste a token or password.
+
+The command repeats the audit, resolves the existing operator UUID, checks
+discovery metadata and writes a new private, Git-ignored
+`backend/.authlab-remote/console-oidc.json`. It refuses to overwrite an
+existing file. Review the binding before using that file as the payload of
+`authlab-console-oidc` in the [approved deployment](DEPLOY_GCP.md). Discovery
+cannot prove that the client, redirect and subject match. Complete the
+browser sign-in and sign-out checks before accepting a release.
+
+### Manual configuration
+
 Set backend `CONSOLE_OIDC` to a single JSON object using the following shape.
 Replace all placeholders. Keep the mapping private and restart the API.
 
