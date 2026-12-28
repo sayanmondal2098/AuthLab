@@ -20,6 +20,19 @@ describe("console discovery", () => {
     jwks_uri: base + "/keys", response_types_supported: ["code"],
     code_challenge_methods_supported: ["S256"], token_endpoint_auth_methods_supported: ["none"],
   };
+  it("keeps Google client authentication on the Google token endpoint", async () => {
+    const issuer = "https://accounts.google.com";
+    const token_endpoint = "https://oauth2.googleapis.com/token";
+    const google = { ...JSON.parse(config), issuer };
+    expect(() => consoleProvider(JSON.stringify(google), true)).toThrow(/secret/);
+    const clientSecret = globalThis.crypto.randomUUID();
+    expect(() => consoleProvider(JSON.stringify({ ...JSON.parse(config), clientSecret }), true)).toThrow(/secret/);
+    const discover = (endpoint: string) => consoleProvider(JSON.stringify({ ...google, clientSecret }), true,
+      async () => Response.json({ ...metadata, issuer, token_endpoint: endpoint,
+        token_endpoint_auth_methods_supported: ["client_secret_post"] })).discover();
+    await expect(discover(token_endpoint)).resolves.toBeDefined();
+    await expect(discover(base + "/token")).rejects.toThrow(/incompatible/);
+  });
   it("accepts public PKCE discovery and rejects incompatible providers", async () => {
     const provider = (changes: object) => consoleProvider(config, true, async () =>
       Response.json({ ...metadata, ...changes })).discover();

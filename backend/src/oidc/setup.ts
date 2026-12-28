@@ -45,7 +45,8 @@ export async function issuerRouter(config: Config, store: Store | undefined, env
   const tenants = new Set<string>();
   const kids = new Set<string>();
   for (const entry of registrations.parse(JSON.parse(config.OIDC_TENANTS))) {
-    if (tenants.has(entry.tenantId) || !Object.keys(entry.clients).length) throw new Error("Invalid tenant mapping");
+    // An empty client allowlist exposes discovery and public keys only.
+    if (tenants.has(entry.tenantId)) throw new Error("Invalid tenant mapping");
     tenants.add(entry.tenantId);
     const keys = await readRing(await secrets.get(entry.secret), entry.tenantId);
     for (const kid of [keys.active.kid, keys.staged?.kid, keys.previous?.key.kid]) {

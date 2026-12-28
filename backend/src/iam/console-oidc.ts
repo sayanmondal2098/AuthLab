@@ -7,6 +7,7 @@ import { createOperatorSession } from "./operator-session.js";
 
 const settings = z.strictObject({
   issuer: z.url({ protocol: /^https$/ }), clientId: z.string().min(1),
+  clientSecret: z.string().min(1).optional(),
   redirectUri: z.url(), tenantId: z.uuid().lowercase(), applicationId: z.uuid().lowercase(),
   operators: z.array(z.strictObject({ subject: z.string().min(1), operatorId: z.uuid() })).min(1),
 });
@@ -17,7 +18,10 @@ const completion = z.strictObject({
 
 export function consoleProvider(raw: string, production: boolean, transport?: oidc.CustomFetch) {
   const config = settings.parse(JSON.parse(raw));
-  const { tenantId, applicationId, issuer, clientId, redirectUri } = config;
+  const { tenantId, issuer, clientId, clientSecret, redirectUri } = config;
+  const google = issuer === "https://accounts.google.com";
+  if (google !== Boolean(clientSecret)) throw new Error("Only Google web clients require a client secret");
+  const method = google ? "client_secret_post" : "none";
   const redirect = new URL(redirectUri);
   const provider = new URL(issuer);
   const loopback = !production && redirect.protocol === "http:" &&
@@ -31,16 +35,18 @@ export function consoleProvider(raw: string, production: boolean, transport?: oi
   let cached: oidc.Configuration | undefined;
   const discover = async () => {
     if (!cached) {
-      const discovered = await oidc.discovery(provider, clientId, { token_endpoint_auth_method: "none" },
-        oidc.None(), { execute: [oidc.enableNonRepudiationChecks], timeout: 8,
+      const discovered = await oidc.discovery(provider, clientId, { token_endpoint_auth_method: method },
+        clientSecret ? oidc.ClientSecretPost(clientSecret) : oidc.None(), {
+          execute: [oidc.enableNonRepudiationChecks], timeout: 8,
           ...(transport ? { [oidc.customFetch]: transport } : {}) });
       const metadata = discovered.serverMetadata();
       const endpoints = [metadata.authorization_endpoint, metadata.token_endpoint, metadata.jwks_uri];
       if (metadata.issuer !== issuer || endpoints.some(endpoint => !endpoint || new URL(endpoint).protocol !== "https:") ||
           !metadata.response_types_supported?.includes("code") ||
           (metadata.code_challenge_methods_supported && !metadata.code_challenge_methods_supported.includes("S256")) ||
-          (metadata.token_endpoint_auth_methods_supported && !metadata.token_endpoint_auth_methods_supported.includes("none"))) {
-        throw new Error("Provider must support HTTPS, authorization code and public S256 PKCE");
+          (google && metadata.token_endpoint !== "https://oauth2.googleapis.com/token") ||
+          (metadata.token_endpoint_auth_methods_supported && !metadata.token_endpoint_auth_methods_supported.includes(method))) {
+        throw new Error("Provider is incompatible with the configured client authentication or S256 PKCE");
       }
       cached = discovered;
     }

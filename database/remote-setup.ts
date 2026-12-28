@@ -472,17 +472,19 @@ async function prepareConsole() {
   const { input, ask } = terminalQuestions();
   try {
     const redirectUri = "https://sayanmondal2098.github.io/AuthLab/";
-    console.log("Register this exact redirect with the trusted public S256 PKCE client:", redirectUri);
+    console.log("Register this exact redirect with the trusted OIDC client:", redirectUri);
     const issuer = await ask("Trusted HTTPS issuer");
-    const clientId = await ask("Public client ID");
+    const clientId = await ask("Client ID");
+    const clientSecret = issuer === "https://accounts.google.com"
+      ? await ask("Google web client secret (hidden)", true) : undefined;
     const subject = await ask("Verified subject for this client and operator (hidden)", true);
     if (subject.trim() !== subject || !subject || subject.length > 255) throw new SetupError("Invalid subject.");
-    const raw = JSON.stringify({ issuer, clientId, redirectUri, tenantId: saved.tenantId,
+    const raw = JSON.stringify({ issuer, clientId, clientSecret, redirectUri, tenantId: saved.tenantId,
       applicationId: saved.applicationId, operators: [{ subject, operatorId }] });
     try {
       await consoleProvider(raw, true).discover();
     } catch {
-      throw new SetupError("Check the exact issuer and its public client, HTTPS and S256 discovery metadata.");
+      throw new SetupError("Check the issuer, client type, HTTPS and S256 discovery metadata.");
     }
     const fileName = directory + "/console-oidc.json";
     await writeFile(fileName, raw, { mode: 0o600, flag: "wx" });
