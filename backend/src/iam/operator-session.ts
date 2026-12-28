@@ -47,57 +47,64 @@ export async function signIn(store: Store, input: z.infer<typeof credentials>) {
       throw new Failure(401, "invalid_credentials");
     }
 
-    return await store.scoped({ tenantId: input.tenantId }, async tx => {
-      await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${input.tenantId}, 0))`;
-      const user = await tx.user.findFirst({
-        where: { id: attempt.credential.userId, tenantId: input.tenantId, email: input.email,
-          disabledAt: null, operatorDuty: { not: null },
-          tenantMembership: { is: { suspendedAt: null } } },
-        include: { tenantMembership: true },
-      });
-      const currentCredential = await tx.credential.findFirst({
-        where: { userId: attempt.credential.userId, revokedAt: null,
-          passwordHash: attempt.credential.passwordHash },
-        select: { id: true },
-      });
-      await tx.$queryRaw`SELECT set_config('authlab.application', ${input.applicationId}, true)`;
-      const application = await tx.application.findFirst({
-        where: { id: input.applicationId, tenantId: input.tenantId, disabledAt: null },
-        select: { id: true, platform: true },
-      });
-      if (!application || !user || !user.tenantMembership || !currentCredential || !user.operatorDuty ||
-          (user.operatorDuty === "IDENTITY" && !application.platform)) {
-        throw new Failure(401, "invalid_credentials");
-      }
-      const secret = issueOpaqueSecret();
-      const expiresAt = new Date(Date.now() + 900000);
-      const session = await tx.session.create({ data: {
-        tenantId: input.tenantId, applicationId: input.applicationId,
-        membershipId: user.tenantMembership.id, tokenDigest: secret.digest,
-        expiresAt, userVersion: user.sessionVersion,
-      } });
-      try {
-        await authorize(tx, { tenantId: input.tenantId, applicationId: input.applicationId },
-          secret.digest, user.operatorDuty, user.operatorDuty === "IDENTITY");
-      } catch (error) {
-        if (error instanceof Failure && error.status === 403) {
-          throw new Failure(401, "invalid_credentials");
-        }
-        throw error;
-      }
-      await tx.auditLog.create({ data: {
-        tenantId: input.tenantId, applicationId: input.applicationId,
-        actorId: user.tenantMembership.id, action: "operatorSignIn", targetId: session.id, outcome: "success",
-      } });
-      return {
-        token: secret.value, sessionId: session.id, expiresAt,
-        user: { id: user.id, email: user.email, duty: user.operatorDuty },
-        scope: { tenantId: input.tenantId, applicationId: input.applicationId, platform: application.platform },
-      };
+    return await createOperatorSession(store, input, attempt.credential.userId, {
+      email: input.email, hash: attempt.credential.passwordHash,
     });
   } finally {
     pending--;
   }
+}
+
+export async function createOperatorSession(store: Store, input: z.infer<typeof scopeInput>,
+  operatorId: string, password?: { email: string; hash: string }) {
+  return store.scoped({ tenantId: input.tenantId }, async tx => {
+    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${input.tenantId}, 0))`;
+    const user = await tx.user.findFirst({
+      where: { id: operatorId, tenantId: input.tenantId, email: password?.email,
+        disabledAt: null, operatorDuty: { not: null },
+        tenantMembership: { is: { suspendedAt: null } } },
+      include: { tenantMembership: true },
+    });
+    const currentCredential = !password || await tx.credential.findFirst({
+      where: { userId: operatorId, revokedAt: null,
+        passwordHash: password.hash },
+      select: { id: true },
+    });
+    await tx.$queryRaw`SELECT set_config('authlab.application', ${input.applicationId}, true)`;
+    const application = await tx.application.findFirst({
+      where: { id: input.applicationId, tenantId: input.tenantId, disabledAt: null },
+      select: { id: true, platform: true },
+    });
+    if (!application || !user || !user.tenantMembership || !currentCredential || !user.operatorDuty ||
+        (user.operatorDuty === "IDENTITY" && !application.platform)) {
+      throw new Failure(401, "invalid_credentials");
+    }
+    const secret = issueOpaqueSecret();
+    const expiresAt = new Date(Date.now() + 900000);
+    const session = await tx.session.create({ data: {
+      tenantId: input.tenantId, applicationId: input.applicationId,
+      membershipId: user.tenantMembership.id, tokenDigest: secret.digest,
+      expiresAt, userVersion: user.sessionVersion,
+    } });
+    try {
+      await authorize(tx, { tenantId: input.tenantId, applicationId: input.applicationId },
+        secret.digest, user.operatorDuty, user.operatorDuty === "IDENTITY");
+    } catch (error) {
+      if (error instanceof Failure && error.status === 403) {
+        throw new Failure(401, "invalid_credentials");
+      }
+      throw error;
+    }
+    await tx.auditLog.create({ data: {
+      tenantId: input.tenantId, applicationId: input.applicationId,
+      actorId: user.tenantMembership.id, action: "operatorSignIn", targetId: session.id, outcome: "success",
+    } });
+    return {
+      token: secret.value, sessionId: session.id, expiresAt,
+      user: { id: user.id, email: user.email, duty: user.operatorDuty },
+      scope: { tenantId: input.tenantId, applicationId: input.applicationId, platform: application.platform },
+    };
+  });
 }
 
 export async function signOut(store: Store, scope: z.infer<typeof scopeInput>, digest: ReturnType<typeof bearer>) {

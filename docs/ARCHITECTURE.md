@@ -34,7 +34,7 @@ filesystem.
 
 ## Availability and scaling
 
-Liveness never queries PostgreSQL. Readiness executes a fixed SELECT 1
+Liveness never queries PostgreSQL. Readiness checks the runtime role for elevated privileges, role memberships and public table ownership
 through the same adapter used by the API. A failed check returns 503 without
 database error details. It cannot prove that migrations or permissions are
 correct. Avoid continuous external polling of a sleeping database.
@@ -83,7 +83,7 @@ The [issuer helper](../backend/src/platform/issuer.ts) constructs the issuer
 and verifies RS256 `at+jwt` access tokens against a caller-supplied trusted
 tenant key set, expected audience and issuer. It does not establish that a
 tenant or user is active, grant permissions, verify ID tokens, or implement a
-complete OAuth resource server. No endpoint currently uses it. Future
+complete OAuth resource server. The application profile endpoint uses it before checking the live grant, account and permissions. Other
 consumers must establish the tenant, keys and audience independently of
 untrusted token claims and must perform tenant-scoped membership and
 authorization checks. Platform administration must remain separate from
@@ -94,7 +94,7 @@ tenant-scoped PostgreSQL state. Configured tenants expose discovery and JWKS,
 authorization code with PKCE, ID tokens, refresh rotation and revocation.
 It supports public clients and ordinary users only; interactive operator
 sign-in is handled separately by the scoped administrative API, not by the
-tenant OIDC issuer. Client credentials, administrator-approved client
+tenant OIDC issuer. An [optional trusted issuer](OIDC.md) can authenticate pre-bound operators. Client credentials, administrator-approved client
 registration, MFA and SAML remain incomplete. This subset has not been
 formally conformance-tested and must not be used to protect real services.
 

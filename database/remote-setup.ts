@@ -344,11 +344,13 @@ export async function reconnectExistingSetup(ownerUrl: URL,
   } finally { await owner.end(); }
 }
 
-async function start(databaseUrl: string) {
+async function start(databaseUrl: string, scope: Pick<z.infer<typeof configSchema>, "tenantId" | "applicationId">) {
   await ensureNoConflictingEnvironment();
   const env: NodeJS.ProcessEnv = {
-    ...process.env, DATABASE_URL: databaseUrl, HOST: "127.0.0.1", NODE_ENV: "development",
+    ...process.env, VITE_LOCAL_TENANT: scope.tenantId, VITE_LOCAL_PLATFORM: scope.applicationId,
+    DATABASE_URL: databaseUrl, HOST: "127.0.0.1", NODE_ENV: "development",
   };
+  delete env.VITE_API_ORIGIN;
   delete env.AUTHLAB_OPERATOR_URL;
   delete env.AUTHLAB_MIGRATION_URL;
   const child = spawn("npm", ["run", "dev"], { stdio: "inherit", env, shell: process.platform === "win32" });
@@ -395,6 +397,23 @@ export async function chooseSetupMode(ask: (label: string) => Promise<string>): 
 async function main() {
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new SetupError("Run this script in an interactive terminal.");
   await ensureNoConflictingEnvironment();
+  if (process.argv.includes("--saved-only")) {
+    const saved = await readConfig();
+    if (!saved) throw new SetupError("No saved development runtime configuration.");
+    const url = neonDirectUrl(saved.databaseUrl);
+    if (!/^authlab_run_[a-f0-9]{16}$/.test(url.username)) {
+      throw new SetupError("Expected a generated restricted runtime role.");
+    }
+    const store = createDatabase(readDatabaseConfig({ DATABASE_URL: url.href }));
+    if (!store) throw new SetupError("Runtime configuration missing.");
+    try {
+      await store.check();
+      await store.scoped({ tenantId: saved.tenantId, applicationId: saved.applicationId }, tx =>
+        tx.application.findFirstOrThrow({ where: { id: saved.applicationId, tenantId: saved.tenantId, platform: true, disabledAt: null }, select: { id: true } }));
+    } finally { await store.close(); }
+    console.log("Saved platform verified. Sign in with your AuthLab operator credentials.");
+    return start(url.href, saved);
+  }
   let envContent: string;
   try {
     envContent = await readFile(".env", "utf8");
@@ -437,7 +456,7 @@ async function main() {
       console.log(`Tenant: ${existing.tenantId}\nPlatform application: ${existing.applicationId}`);
       console.log("Open http://127.0.0.1:5173/ and sign in. Press Ctrl+C to stop.");
       input.close();
-      return await start(runtimeUrl.href);
+      return await start(runtimeUrl.href, existing);
     }
     console.log("First-time setup adds AuthLab to an isolated Neon development database.");
     console.log("It applies migrations, creates a restricted runtime role, and provisions one IDENTITY operator.");
@@ -479,7 +498,7 @@ async function main() {
       console.log(`Tenant: ${tenantId}\nPlatform application: ${applicationId}`);
       console.log("Open http://127.0.0.1:5173/ and sign in. Press Ctrl+C to stop.");
       input.close();
-      return await start(config.databaseUrl);
+      return await start(config.databaseUrl, config);
     }
     if (mode === "preserve") {
       console.log("Back up the database first. AuthLab will add tables, functions, and a restricted login role.");
@@ -516,7 +535,7 @@ async function main() {
     console.log("Only the restricted runtime connection is stored locally; keep the file private.");
     console.log("Open http://127.0.0.1:5173/ and sign in. Press Ctrl+C to stop.");
     input.close();
-    await start(config.databaseUrl);
+    await start(config.databaseUrl, config);
   } finally { input.close(); }
 }
 

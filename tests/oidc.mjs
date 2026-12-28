@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { consoleOidc } from "../backend/src/iam/console-oidc.ts";
+import { issueOperatorSession } from "../database/operator.ts";
 import assert from "node:assert/strict";
 import { randomBytes, createHash } from "node:crypto";
 import { jwtVerify, createLocalJWKSet, decodeProtectedHeader } from "jose";
@@ -125,4 +128,44 @@ export async function verifyOidc({ fixtures, owner, runtime }) {
   assert.equal((await send(discovery.token_endpoint, refresh)).status, 400);
   assert.equal((await send(discovery.token_endpoint, exchange)).status, 400);
   console.log("PASS signing overlap, refresh rotation, replay rejection and live permission removal");
+
+  // The test RP talks to the actual provider through supertest, without an external network dependency.
+  const platform = { tenantId: foreign.scope.tenantId, applicationId: randomUUID() };
+  const op = await issueOperatorSession(owner, { ...platform, platform: true, operatorId: randomUUID(), duty: "IDENTITY" });
+  const transport = async (url, options) => {
+    const target = new URL(url);
+    assert.equal(target.origin, base);
+    let outbound = request(app)[options.method.toLowerCase()](target.pathname + target.search).set(headers);
+    if (options.body) outbound = outbound.type("form").send(options.body.toString());
+    const resp = await outbound;
+    return new Response(resp.text, { status: resp.status, headers: { "Content-Type": "application/json" } });
+  };
+  const relyingParty = createApp(store, undefined, consoleOidc(store, JSON.stringify({
+    ...platform, issuer, clientId: client_id, redirectUri: redirect_uri,
+    operators: [{ subject: a.userId, operatorId: op.userId }],
+  }), true, transport));
+  const begin = await request(relyingParty).post("/api/admin/oidc/start").send({}).expect(200);
+  const { state, verifier, url } = begin.body.data;
+  let browser = await send(url);
+  for (let i = 0; i < 10; i++) {
+    const location = new URL(browser.headers.location, base);
+    if (location.origin !== base) break;
+    browser = await send(location.href);
+    if (browser.status === 200) {
+      browser = await send(location.href, browser.text.includes('name="email"')
+        ? { decision: "login", email: "alex@example.invalid", password } : { decision: "allow" });
+    }
+  }
+  const end = new URL(browser.headers.location);
+  assert.equal(end.origin + end.pathname, redirect_uri);
+  assert.equal(end.searchParams.get("state"), state);
+  const finish = { code: end.searchParams.get("code"), state, verifier, iss: end.searchParams.get("iss") ?? undefined };
+  const redeem = values => request(relyingParty).post("/api/admin/oidc/finish").send(values);
+  await redeem({ ...finish, verifier: randomBytes(32).toString("base64url") }).expect(401);
+  const signed = await redeem(finish).expect(200);
+  assert.equal(signed.body.data.user.id, op.userId);
+  await redeem(finish).expect(401);
+  await request(relyingParty).get("/api/admin/tenants/" + platform.tenantId + "/applications/" + platform.applicationId + "/users")
+    .set("Authorization", "Bearer " + signed.body.data.token).expect(200);
+  console.log("PASS console OIDC, browser binding, replay denial and restricted operator session");
 }

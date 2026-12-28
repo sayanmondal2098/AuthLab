@@ -307,7 +307,8 @@ export function GuidedAdminWorkspace({ section, session, onSessionExpired }: {
   if (!definition) return <section className="panel"><h2>Management page unavailable</h2></section>;
   if (!availableList && actions.length === 0) return <section className="panel unavailable-panel">
     <h2>No operations for this operator</h2>
-    <p>Your {session.user.duty} duty or selected application scope does not provide access to this section.</p>
+    <p>Your {session.user.duty} session does not provide access to this section. Sign out and use {section === "users" || section === "sessions"
+      ? "an IDENTITY operator" : "an ACCESS operator"}{section === "users" || section === "groups" ? " in the platform application" : ""} to open this section.</p>
   </section>;
 
   return <section className="panel guided-workspace">
@@ -322,7 +323,9 @@ export function GuidedAdminWorkspace({ section, session, onSessionExpired }: {
     {availableList && <div className="resource-list">
       <h3>Records in this scope</h3>
       {loading && <p role="status">Loading records…</p>}
-      {!loading && records.length === 0 && !error && <p className="health-empty">No records found in this scope.</p>}
+      {!loading && records.length === 0 && !error && <p className="health-empty">{section === "users"
+        ? "No ordinary users in this tenant yet. Operator accounts are separate. Use Create user to add the first directory entry."
+        : "No records found in this scope."}</p>}
       {records.length > 0 && <div className="table-wrap"><table><thead><tr>
         <th>Use</th>{columns.map(column => <th key={column}>{column}</th>)}
       </tr></thead><tbody>{records.map((record, index) => {

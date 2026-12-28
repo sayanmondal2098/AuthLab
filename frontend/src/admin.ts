@@ -95,6 +95,10 @@ export async function signIn(input: {
   const data = await request("/api/admin/session", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
   });
+  return parseSession(data);
+}
+
+function parseSession(data: unknown): AdminSession {
   const duty = isRecord(data) && isRecord(data.user) ? data.user.duty : undefined;
   if (!isRecord(data) || typeof data.token !== "string" || typeof data.sessionId !== "string" ||
       typeof data.expiresAt !== "string" || !isRecord(data.user) || typeof data.user.id !== "string" ||
@@ -109,6 +113,40 @@ export async function signIn(input: {
     user: { id: data.user.id, email: data.user.email, duty },
     scope: { tenantId: data.scope.tenantId, applicationId: data.scope.applicationId, platform: data.scope.platform },
   };
+}
+
+const loginKey = "authlab.oidc.login";
+
+export async function supportsOidc() {
+  try {
+    const data = await request("/api/admin/oidc");
+    return isRecord(data) && data.redirectUri === location.origin + location.pathname;
+  } catch { return false; }
+}
+
+export async function beginOidc() {
+  const data = await request("/api/admin/oidc/start", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+  });
+  if (!isRecord(data) || typeof data.url !== "string" || !data.url.startsWith("https://") ||
+      typeof data.state !== "string" || typeof data.verifier !== "string") throw new Error("Invalid issuer");
+  sessionStorage.setItem(loginKey, JSON.stringify({ state: data.state, verifier: data.verifier }));
+  location.assign(data.url);
+}
+
+export async function completeOidc() {
+  const query = new URLSearchParams(location.search);
+  if (!(query.has("code") || query.has("error"))) return;
+  const saved = sessionStorage.getItem(loginKey);
+  sessionStorage.removeItem(loginKey);
+  history.replaceState(null, "", location.pathname);
+  const login = saved && JSON.parse(saved);
+  if (!login || query.getAll("iss").length > 1 || query.has("error") || query.getAll("code").length !== 1 ||
+      query.getAll("state").length !== 1 || query.get("state") !== login.state) throw new Error("Invalid callback");
+  return parseSession(await request("/api/admin/oidc/finish", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...login, code: query.get("code"), iss: query.get("iss") ?? undefined }),
+  }));
 }
 
 export async function signOut(session: AdminSession) {

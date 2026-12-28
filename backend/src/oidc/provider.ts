@@ -19,6 +19,13 @@ export function mountIssuer(store: Store, config: Issuer, base: string, keys: Ri
   const audience = (app: string) => issuer + "/applications/" + app;
   const publicKeys = jwks(keys);
   const provider = new Provider(issuer, {
+    clientBasedCORS(_ctx, origin, registration) {
+      return origin !== "null" && registration.redirectUris?.some(uri => new URL(uri).origin === origin) === true;
+    },
+    renderError(ctx) {
+      ctx.type = "text/plain";
+      ctx.body = "Authorization failed. Return to the application and try again.";
+    },
     adapter: stateAdapter(store, config, keys.encryption),
     jwks: { keys: [{ ...keys.active }] },
     cookies: {

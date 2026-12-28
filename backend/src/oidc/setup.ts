@@ -1,3 +1,4 @@
+import { consoleOidc } from "../iam/console-oidc.js";
 import { Router } from "express";
 import { z } from "zod";
 import type { Config } from "../platform/config.js";
@@ -30,6 +31,10 @@ class GoogleSecrets implements SecretProvider {
 
 export async function issuerRouter(config: Config, store: Store | undefined, env: NodeJS.ProcessEnv) {
   const routes = Router({ caseSensitive: true });
+  if (config.CONSOLE_OIDC) {
+    if (!store) throw new Error("Console login needs a database");
+    routes.use(consoleOidc(store, config.CONSOLE_OIDC, config.NODE_ENV === "production"));
+  }
   if (!config.OIDC_TENANTS) return routes;
   if (!store || !config.ISSUER_BASE_URL) throw new Error("Incomplete issuer configuration");
   const secrets = config.NODE_ENV === "production" ? new GoogleSecrets()

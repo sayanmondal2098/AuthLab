@@ -10,6 +10,9 @@
     "frontend"
   ],
   "scripts": {
+    "dev:saved": "node --import tsx database/remote-setup.ts --saved-only",
+    "dev:demo": "node --import tsx database/demo.mjs",
+    "test:local": "node --import tsx database/demo.mjs --test",
     "dev": "concurrently -k -n api,web -c blue,magenta \"npm run dev -w @authlab/api\" \"npm run dev -w @authlab/web\"",
     "build": "tsc --noEmit && npm run build --workspaces",
     "test": "npm run test --workspaces",
@@ -31,6 +34,7 @@
   },
   "devDependencies": {
     "concurrently": "^9.2.1",
+    "embedded-postgres": "17.12.0-beta.19",
     "prisma": "^7.10.1",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3",

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
-import { signIn } from "./admin";
+import { completeOidc, signIn } from "./admin";
 import { apiOrigin, checkProbe } from "./api";
 
 afterEach(() => {
@@ -9,6 +9,17 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+});
+
+it("clears an unmatched OIDC callback without exchanging the code", async () => {
+  const fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  sessionStorage.setItem("authlab.oidc.login", JSON.stringify({ state: "expected" }));
+  history.replaceState(null, "", "/?state=wrong&code=unused");
+  await expect(completeOidc()).rejects.toThrow("Invalid callback");
+  expect(sessionStorage.getItem("authlab.oidc.login")).toBeNull();
+  expect(location.search).toBe("");
+  expect(fetchMock).not.toHaveBeenCalled();
 });
 
 function mockProbes(ready = true) {

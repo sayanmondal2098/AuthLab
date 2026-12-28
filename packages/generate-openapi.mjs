@@ -92,5 +92,22 @@ spec.paths["/api/admin/session"] = {
     responses: { 200: reference("responses", "SignedOut"), default: reference("responses", "AdminError") },
   },
 };
+const login = "/api/admin/oidc";
+const json = schema => ({ "application/json": { schema } });
+const success = properties => ({ description: "Success", content: json(object({ data: object(properties) })) });
+for (const [suffix, operationId, input, output] of [
+  ["", "consoleOidcConfiguration", null, success({ redirectUri: string })],
+  ["/start", "startConsoleOidc", { type: "object" }, success({ url: string, state: string, verifier: string })],
+  ["/finish", "completeConsoleOidc", {
+    ...object({ state: string, verifier: string, code: string, iss: string }),
+    required: ["state", "verifier", "code"], additionalProperties: false,
+  }, reference("responses", "Session")],
+]) {
+  spec.paths[login + suffix] = { [input ? "post" : "get"]: {
+    operationId, tags: ["ADMINISTRATION"],
+    ...(input ? { requestBody: { required: true, content: json(input) } } : {}),
+    responses: { 200: output, default: { description: "OIDC disabled, unavailable or login rejected" } },
+  } };
+}
 writeFileSync(file, stringify(spec, { aliasDuplicateObjects: false, lineWidth: 110 }));
 console.log("Documented", operations.length, "administrative operations");

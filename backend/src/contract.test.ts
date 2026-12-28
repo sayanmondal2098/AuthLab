@@ -20,6 +20,16 @@ it("requires a session for every documented administrative operation", async () 
   }
 });
 
+it("documents optional operator OIDC login and leaves it disabled by default", async () => {
+  const app = createApp();
+  for (const suffix of ["", "/start", "/finish"]) {
+    const path = "/api/admin/oidc" + suffix;
+    const method = suffix ? "post" : "get";
+    expect(contract.paths[path][method].responses[200]).toBeDefined();
+    await request(app)[method](path).expect(404);
+  }
+});
+
 const connected = createApp({ check: async () => {}, close: async () => {} });
 
 for (const [path, code, app] of [

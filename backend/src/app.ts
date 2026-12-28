@@ -27,7 +27,7 @@ export function createApp(database?: Database, log?: Logger, issuers?: Router, w
   });
 
   const allowedOrigins = new Set(webOrigins);
-  app.use((req, res, next) => {
+  app.use("/api", (req, res, next) => {
     const origin = req.get("Origin");
     if (!origin || !allowedOrigins.has(origin)) {
       if (req.method === "OPTIONS" && req.get("Access-Control-Request-Method")) {

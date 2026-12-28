@@ -1,6 +1,6 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../generated/client.js";
-import { withScope, type Scope } from "./scope.js";
+import { checkRuntimeRole, withScope, type Scope } from "./scope.js";
 import type { Prisma } from "../generated/client.js";
 import type { Config } from "./config.js";
 
@@ -30,7 +30,7 @@ export function createDatabase(config: Config): Store | undefined {
   const prisma = new PrismaClient({ adapter, log: [] });
   return {
     scoped: (scope, operation) => withScope(prisma, scope, operation),
-    async check() { await prisma.$queryRaw`SELECT 1`; },
+    check: () => checkRuntimeRole(prisma),
     close: () => prisma.$disconnect(),
   };
 }

@@ -1,5 +1,5 @@
 import { Component, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { AdminApiError, adminOperations, adminRequest, signIn, signOut,
+import { AdminApiError, adminOperations, adminRequest, signIn, signOut, beginOidc, completeOidc, supportsOidc,
   type AdminOperation, type AdminSession } from "./admin";
 import { GuidedAdminWorkspace } from "./GuidedAdminWorkspace";
 import { SetupGuide } from "./SetupGuide";
@@ -30,7 +30,7 @@ const sections: Section[] = [
   { id: "permissions", label: "Permissions", group: "ACCESS CONTROL", icon: KeyRound, description: "Define the actions applications can authorize.", availability: "" },
   { id: "policies", label: "Policies", group: "ACCESS CONTROL", icon: GitBranch, description: "Refine access with authorization policies.", availability: "" },
   { id: "applications", label: "Applications", group: "AUTHENTICATION", icon: AppWindow, description: "Register applications that use AuthLab.", availability: "Application registration is not yet available through the console or administrative API." },
-  { id: "oauth", label: "OAuth & OIDC", group: "AUTHENTICATION", icon: ArrowDownUp, description: "Configure standards-based identity flows.", availability: "The OAuth and OpenID Connect issuer, discovery, and client configuration are not implemented." },
+  { id: "oauth", label: "OAuth & OIDC", group: "AUTHENTICATION", icon: ArrowDownUp, description: "Configure standards-based identity flows.", availability: "Issuer discovery, JWKS and authorization code flows are available for configured tenants. Client registration is managed offline." },
   { id: "saml", label: "SAML", group: "AUTHENTICATION", icon: Network, description: "Manage enterprise federation.", availability: "SAML identity-provider flows and configuration are not implemented." },
   { id: "sessions", label: "Sessions", group: "AUTHENTICATION", icon: Activity, description: "Review and revoke active sessions.", availability: "" },
   { id: "mfa", label: "Multi-factor auth", group: "AUTHENTICATION", icon: Fingerprint, description: "Add another layer of account protection.", availability: "MFA, recovery codes, and passkeys are not implemented." },
@@ -84,6 +84,14 @@ function App() {
   const [configError, setConfigError] = useState("");
   const [browserIssues, setBrowserIssues] = useState<BrowserIssue[]>([]);
   const current = sections.find(section => section.id === active) ?? sections[0];
+
+  useEffect(() => {
+    void completeOidc().then(result => {
+      if (!result) return;
+      setSession(result);
+      setActive(result.user.duty === "IDENTITY" ? "users" : result.user.duty === "ACCESS" ? "roles" : "playground");
+    }).catch(() => setAuthNotice("OIDC sign-in failed. Check the operator mapping or start sign-in again."));
+  }, []);
 
   function recordBrowserIssue(kind: BrowserIssue["kind"]) {
     setBrowserIssues(issues => [...issues, { kind, time: new Date().toISOString() }].slice(-20));
@@ -268,8 +276,10 @@ function apiErrorMessage(error: unknown) {
 function SignIn({ onSignIn }: { onSignIn: (values: {
   tenantId: string; applicationId: string; email: string; password: string;
 }) => Promise<void> }) {
-  const [tenantId, setTenantId] = useState("");
-  const [applicationId, setApplicationId] = useState("");
+  const [oidc, setOidc] = useState(false);
+  useEffect(() => { void supportsOidc().then(setOidc); }, []);
+  const [tenantId, setTenantId] = useState<string>(import.meta.env.VITE_DEMO_TENANT ?? import.meta.env.VITE_LOCAL_TENANT ?? "");
+  const [applicationId, setApplicationId] = useState<string>(import.meta.env.VITE_DEMO_PLATFORM ?? import.meta.env.VITE_LOCAL_PLATFORM ?? "");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
@@ -292,6 +302,12 @@ function SignIn({ onSignIn }: { onSignIn: (values: {
     <div className="panel-head"><div><p className="mini-label">SCOPED OPERATOR ACCESS</p>
       <h2>Sign in to AuthLab</h2></div><div className="panel-icon"><LockKeyhole size={18} /></div></div>
     <p className="panel-intro">Use a provisioned operator account. Access is limited to the selected tenant and application; your short-lived session stays in this page's memory.</p>
+    <p className="panel-intro">Users and sessions require IDENTITY. Groups, roles, permissions and policies require ACCESS. Use the platform application ID for users and groups.</p>
+    {import.meta.env.VITE_DEMO_TENANT && <p className="docs-note">Isolated demo. Open the temporary operator file named in the terminal. Sign out to change duties.</p>}
+    {oidc && <button className="button secondary" disabled={busy} onClick={() => {
+      setBusy(true);
+      void beginOidc().catch(() => { setMessage("The configured OIDC provider is unavailable."); setBusy(false); });
+    }}>Sign in with OpenID Connect</button>}
     <form className="sign-in-form" onSubmit={event => void submit(event)}>
       <label>Tenant ID<input required autoComplete="off" spellCheck={false} value={tenantId}
         onChange={event => setTenantId(event.target.value)} placeholder="UUID" /></label>

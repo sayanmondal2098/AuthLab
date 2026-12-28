@@ -3,13 +3,52 @@
 Sayan Mondal's self-hostable identity and access management project for personal
 applications and cybersecurity research.
 
-**Foundation only.** The React console and Express API run locally with
+**Experimental.** The React console and Express API run locally with
 PostgreSQL. The [administrative API](docs/ADMIN.md) uses scoped operator
 sessions, role grants and attribute policies. The console supports operator
 sign-in and the existing user, group, role, permission, policy, session and
 decision APIs. Tenant provisioning, application registration, OAuth/OIDC
 client setup, SAML, MFA, audit-log browsing and security-event browsing are
 not implemented. Do not use this build to protect real services.
+
+## Check Users, Groups and Roles locally
+
+Use Node.js 24. Run these commands from the repository root.
+
+```sh
+npm ci
+npm run dev:demo
+```
+
+Open [the local demo](http://127.0.0.1:15173/) and select **Users**.
+The launcher fills in the tenant and platform IDs. Open the temporary
+`operators.txt` file identified in the terminal for this run's sign-in details.
+
+| Operator duty | Console access |
+| --- | --- |
+| IDENTITY | Ordinary users and their sessions |
+| ACCESS | Groups, roles, permissions and policies |
+| REVIEW | Permission simulation |
+
+Sign out before switching duties. Operator accounts never appear in Users.
+The demo uses synthetic data and disposable PostgreSQL on loopback port 55440,
+with the API on 13001. Stop it with Ctrl+C. Keep the temporary file private.
+Run `npm run test:local` for migrations, database, IAM, OIDC and HTTP tests
+without Docker. This uses a separate temporary cluster on port 55441.
+
+### Reopen a saved development database
+
+For an **approved development target** initialized by the Neon setup script,
+stop any existing dev servers and run `npm run dev:saved` in a terminal.
+This uses the private saved runtime configuration, checks the database role
+and platform, and preselects the scope at [localhost](http://127.0.0.1:5173/).
+It skips owner setup and migrations. Operations in this console affect the
+saved database. Do not point it at production.
+
+Sign in with your provisioned AuthLab operator email and password. The setup
+script creates one IDENTITY operator. Create a user if the directory is empty.
+Other duties require separately provisioned operators and grants. See
+[administration](docs/ADMIN.md) and [optional console OIDC](docs/OIDC.md).
 
 ## Run the full stack
 
@@ -122,9 +161,8 @@ Vite proxy handles requests during development. The API must set `WEB_ORIGINS`
 to the exact HTTPS frontend origin. The console sends explicit bearer
 authorization headers without cookies; the API allowlists only the required
 methods and `Authorization`/`Content-Type` headers. CORS does not replace
-server-side operator authentication or scope checks. Console sign-in uses
-provisioned operator credentials; it is separate from ordinary end-user
-OIDC sign-in.
+server-side operator authentication or scope checks. Console sign-in supports provisioned operator credentials
+and optional [OIDC operator bindings](docs/OIDC.md).
 For a local database, copy [.env.example](.env.example) to
 `backend/.env.local` and set `DATABASE_URL` there. Use an isolated development
 database. The root `.env` is ignored by `npm run dev`; only the Neon startup

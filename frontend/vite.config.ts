@@ -5,6 +5,7 @@ export default defineConfig({
   base: "./",
   plugins: [react()],
   server: {
+    fs: { allow: [".", "../node_modules", "../packages"], deny: [".env", ".env.*", "**/*.env", "**/*.{crt,pem,key}", "**/.git/**", "**/.authlab-remote/**"] },
     proxy: {
       "/api": "http://127.0.0.1:3001",
     },

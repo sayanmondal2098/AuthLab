@@ -100,8 +100,8 @@ CREATE ROLE authlab_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT 
 \i database/runtime.sql
 ```
 
-Check the following as owner. Expect 31 protected tables and false for both
-privilege flags. The app role must have no privileged memberships.
+Check the following as owner. Expect 32 protected tables and false for both
+privilege flags. The app role must have no role memberships.
 
 ```sql
 SELECT count(*) FROM pg_class

@@ -986,6 +986,96 @@ paths:
           $ref: "#/components/responses/SignedOut"
         default:
           $ref: "#/components/responses/AdminError"
+  /api/admin/oidc:
+    get:
+      operationId: consoleOidcConfiguration
+      tags:
+        - ADMINISTRATION
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    type: object
+                    required:
+                      - redirectUri
+                    properties:
+                      redirectUri:
+                        type: string
+        default:
+          description: OIDC disabled, unavailable or login rejected
+  /api/admin/oidc/start:
+    post:
+      operationId: startConsoleOidc
+      tags:
+        - ADMINISTRATION
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    type: object
+                    required:
+                      - url
+                      - state
+                      - verifier
+                    properties:
+                      url:
+                        type: string
+                      state:
+                        type: string
+                      verifier:
+                        type: string
+        default:
+          description: OIDC disabled, unavailable or login rejected
+  /api/admin/oidc/finish:
+    post:
+      operationId: completeConsoleOidc
+      tags:
+        - ADMINISTRATION
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - state
+                - verifier
+                - code
+              properties:
+                state:
+                  type: string
+                verifier:
+                  type: string
+                code:
+                  type: string
+                iss:
+                  type: string
+              additionalProperties: false
+      responses:
+        "200":
+          $ref: "#/components/responses/Session"
+        default:
+          description: OIDC disabled, unavailable or login rejected
 components:
   responses:
     InternalError:
