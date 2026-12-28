@@ -34,7 +34,19 @@ This keeps the database volume. Adding `-v` deletes its data.
 
 ## Use an isolated Neon development database
 
-With Node.js 24 and npm installed, run one script from the repository root:
+With Node.js 24 and npm installed, create a root `.env` file containing
+`DATABASE_URL` set to your Neon owner connection string. A pooled or direct
+TLS-enabled Neon URL is supported. Keep `.env` private: it contains an owner
+password, is ignored by Git, and must never be shared or committed.
+
+```dotenv
+DATABASE_URL="paste-your-Neon-connection-string-here"
+```
+
+Replace the placeholder with your connection string. On Unix, restrict access
+with `chmod 600 .env`; on Windows, restrict the file's ACL to your account.
+
+Run one script from the repository root:
 
 ```sh
 bash start-neon.sh
@@ -46,15 +58,20 @@ Or, in PowerShell 7:
 ./start-neon.ps1
 ```
 
-The first run prompts privately for a **direct**, TLS-enabled Neon owner URL
-and new operator credentials. It asks for confirmation before modifying an
+The first run reads the URL from `.env` and prompts for a new operator email
+and password, hiding the password. It asks for confirmation before modifying an
 empty development database: it applies migrations, creates a restricted
 runtime role and provisions an IDENTITY operator. It does not create a Neon
 project or branch. It refuses to initialize a nonempty public schema.
-Subsequent runs use the restricted runtime connection saved in
-`backend/.authlab-remote/config.json`, a Git-ignored private file. The owner
-connection and operator password are not saved. Protect the file and remove
-or revoke the runtime role if the connection is exposed.
+Subsequent runs check `.env` targets the same database and use the restricted
+runtime connection saved in `backend/.authlab-remote/config.json`, a Git-ignored
+private file. The administrator password is not saved there. Protect both files
+and revoke exposed credentials.
+
+The scripts convert pooled Neon endpoints to direct endpoints and use verified
+TLS. Because the PostgreSQL driver cannot enforce `channel_binding=require`,
+they use opportunistic channel binding instead, even if the URL requires it.
+Do not use these scripts if mandatory channel binding is required.
 
 The script prints the tenant and platform application UUIDs. Open
 <http://127.0.0.1:5173/>, select **Users**, and sign in using those UUIDs
@@ -85,7 +102,8 @@ and uses provisioned operator credentials; it is separate from ordinary
 end-user OIDC sign-in.
 For a local database, copy [.env.example](.env.example) to
 `backend/.env.local` and set `DATABASE_URL` there. Use an isolated development
-database. The root `.env` is deliberately ignored by the development scripts.
+database. The root `.env` is ignored by `npm run dev`; only the Neon startup
+scripts read it.
 Never put credentials in Git, browser variables or logs.
 
 | Endpoint | Expected result |

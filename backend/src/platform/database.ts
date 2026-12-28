@@ -18,7 +18,8 @@ export function createDatabase(config: Config): Store | undefined {
 
   const adapter = new PrismaPg({
     ...(config.DATABASE_URL
-      ? { connectionString: config.DATABASE_URL }
+      ? { connectionString: config.DATABASE_URL,
+          enableChannelBinding: new URL(config.DATABASE_URL).searchParams.get("channel_binding") === "prefer" }
       : { host: "db", port: 5432, user: "authlab_runtime", database: "authlab",
           password: config.LOCAL_DB_PASSWORD }),
     max: 3,

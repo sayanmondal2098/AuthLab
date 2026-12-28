@@ -21,6 +21,7 @@ export async function verifyRemoteSetup({ admin, target }) {
     url.username = target.user;
     url.password = target.password;
     url.searchParams.set("sslmode", "disable");
+    url.searchParams.set("channel_binding", "prefer");
     const email = `admin-${randomUUID()}@example.invalid`;
     const password = randomBytes(24).toString("base64url");
     const config = await setup(url, email, password, createdRole => { role = createdRole; });

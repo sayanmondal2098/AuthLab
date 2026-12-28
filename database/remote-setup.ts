@@ -45,14 +45,34 @@ export function neonDirectUrl(value: string) {
   let url: URL;
   try { url = new URL(value); } catch { throw new SetupError("Enter a valid Neon PostgreSQL URL."); }
   if (!["postgres:", "postgresql:"].includes(url.protocol) || !url.username || !url.password ||
-      !url.hostname.endsWith(".neon.tech") || url.hostname.includes("-pooler.") ||
+      !url.hostname.endsWith(".neon.tech") ||
       !url.pathname.slice(1) || url.hash ||
-      url.searchParams.has("ssl") || url.searchParams.getAll("sslmode").length !== 1 ||
+      [...url.searchParams.keys()].some(key => !["sslmode", "channel_binding"].includes(key)) ||
+      url.searchParams.getAll("sslmode").length !== 1 ||
+      url.searchParams.getAll("channel_binding").length > 1 ||
+      (url.searchParams.has("channel_binding") &&
+        !["require", "prefer"].includes(url.searchParams.get("channel_binding") ?? "")) ||
       !["require", "verify-full"].includes(url.searchParams.get("sslmode") ?? "")) {
-    throw new SetupError("Use a direct Neon URL with credentials, a database name, and TLS enabled.");
+    throw new SetupError("Use a Neon URL with credentials, a database name, and TLS enabled; only sslmode and channel_binding options are supported.");
   }
+  url.hostname = url.hostname.replace(/^([^.]+)-pooler\./, "$1.");
   url.searchParams.set("sslmode", "verify-full");
+  url.searchParams.set("channel_binding", "prefer");
   return url;
+}
+
+export function neonUrlFromEnv(content: string) {
+  const value = parseEnv(content).DATABASE_URL;
+  if (!value) throw new SetupError("Set DATABASE_URL in the root .env file.");
+  return neonDirectUrl(value);
+}
+
+export function ensureSameDatabase(ownerUrl: URL, runtimeUrl: URL) {
+  if (ownerUrl.hostname !== runtimeUrl.hostname ||
+      (ownerUrl.port || "5432") !== (runtimeUrl.port || "5432") ||
+      ownerUrl.pathname !== runtimeUrl.pathname) {
+    throw new SetupError("DATABASE_URL targets a different database than the saved configuration. Review the saved configuration before switching databases.");
+  }
 }
 
 export function runtimeConnection(ownerUrl: URL, role: string, password: string) {
@@ -127,7 +147,8 @@ async function emptyDatabase(client: pg.Client) {
 }
 
 export async function setup(ownerUrl: URL, email: string, password: string, onRoleCreated?: (role: string) => void) {
-  const owner = new pg.Client({ connectionString: ownerUrl.href, connectionTimeoutMillis: 10000 });
+  const enableChannelBinding = ownerUrl.searchParams.get("channel_binding") === "prefer";
+  const owner = new pg.Client({ connectionString: ownerUrl.href, enableChannelBinding, connectionTimeoutMillis: 10000 });
   const role = `authlab_run_${randomBytes(8).toString("hex")}`;
   const runtimePassword = randomBytes(32).toString("hex");
   const databaseUrl = runtimeConnection(ownerUrl, role, runtimePassword);
@@ -151,7 +172,7 @@ export async function setup(ownerUrl: URL, email: string, password: string, onRo
     onRoleCreated?.(role);
     const grants = (await readFile("database/runtime.sql", "utf8")).replaceAll("authlab_runtime", role);
     await owner.query(grants);
-    const runtime = new pg.Client({ connectionString: databaseUrl, connectionTimeoutMillis: 10000 });
+    const runtime = new pg.Client({ connectionString: databaseUrl, enableChannelBinding, connectionTimeoutMillis: 10000 });
     try {
       await runtime.connect();
       const flags = await runtime.query<{ unsafe: boolean; member: boolean }>(`
@@ -166,7 +187,7 @@ export async function setup(ownerUrl: URL, email: string, password: string, onRo
       if (visible.rows[0]?.count !== "0") throw new SetupError("Runtime row-level security verification failed.");
     } finally { await runtime.end(); }
 
-    const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: ownerUrl.href }) });
+    const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: ownerUrl.href, enableChannelBinding }) });
     try {
       await prisma.$transaction(async tx => {
         await tx.$queryRaw`SELECT set_config('authlab.tenant', ${tenantId}, true)`;
@@ -208,13 +229,26 @@ async function start(databaseUrl: string) {
 async function main() {
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new SetupError("Run this script in an interactive terminal.");
   await ensureNoConflictingEnvironment();
+  let envContent: string;
+  try {
+    envContent = await readFile(".env", "utf8");
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      throw new SetupError("Create a root .env file containing DATABASE_URL.");
+    }
+    throw error;
+  }
+  const ownerUrl = neonUrlFromEnv(envContent);
+  console.log("Using verified TLS and opportunistic channel binding; channel binding is not mandatory.");
   await privateDirectory();
   const existing = await readConfig();
   if (existing) {
+    const runtimeUrl = neonDirectUrl(existing.databaseUrl);
+    ensureSameDatabase(ownerUrl, runtimeUrl);
     console.log(`Using the saved remote database for ${existing.email}.`);
     console.log(`Tenant: ${existing.tenantId}\nPlatform application: ${existing.applicationId}`);
     console.log("Open http://127.0.0.1:5173/ and sign in. Press Ctrl+C to stop.");
-    return start(existing.databaseUrl);
+    return start(runtimeUrl.href);
   }
 
   let showInput = true;
@@ -236,7 +270,6 @@ async function main() {
     console.log("First-time setup modifies an EMPTY, isolated Neon development database.");
     console.log("It applies migrations, creates a restricted runtime role, and provisions one IDENTITY operator.");
     console.log("Rotate any previously exposed database password before continuing.");
-    const ownerUrl = neonDirectUrl((await ask("Direct Neon owner URL (hidden): ", true)).trim());
     const email = z.email().max(320).toLowerCase().parse(await ask("Admin email: "));
     const password = await ask("New admin password (at least 15 characters, hidden): ", true);
     if (password.length < 15 || password.length > 256) throw new SetupError("Password must contain 15 to 256 characters.");
