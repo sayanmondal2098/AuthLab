@@ -156,6 +156,22 @@ describe("console", () => {
     expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining("/groups"), expect.anything());
   });
 
+  it("explains when a hosted sign-in receives a non-API response", async () => {
+    const fetchMock = vi.fn(async (url: string) => url === "/api/admin/session"
+      ? { ok: true, json: async () => { throw new SyntaxError("not JSON"); } }
+      : { ok: true, json: async () => ({ status: url.endsWith("/health") ? "ok" : "ready" }) });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Users" }));
+    fireEvent.change(screen.getByLabelText("Tenant ID"), { target: { value: "tenant-id" } });
+    fireEvent.change(screen.getByLabelText("Application ID"), { target: { value: "application-id" } });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "operator@example.invalid" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "not-a-real-password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText(/API did not return AuthLab JSON/i)).toBeInTheDocument();
+    expect(screen.getByText(/VITE_API_ORIGIN/i)).toBeInTheDocument();
+  });
+
   it("records and clears browser error categories without exposing error details", () => {
     mockProbes();
     render(<App />);
@@ -202,13 +218,20 @@ describe("public probe configuration", () => {
     await expect(checkProbe("health", "", new AbortController().signal)).resolves.toBe("unavailable");
   });
 
-  it("keeps protected operator access same-origin", async () => {
+  it("sends protected operator requests to the configured HTTPS API origin without cookies", async () => {
     vi.stubEnv("VITE_API_ORIGIN", "https://api.example.invalid");
-    const fetchMock = vi.fn();
+    const session = {
+      token: "a".repeat(43), sessionId: "11111111-1111-4111-8111-111111111111",
+      expiresAt: new Date(Date.now() + 900000).toISOString(),
+      user: { id: "22222222-2222-4222-8222-222222222222", email: "operator@example.invalid", duty: "IDENTITY" },
+      scope: { tenantId: "33333333-3333-4333-8333-333333333333",
+        applicationId: "44444444-4444-4444-8444-444444444444", platform: true },
+    };
+    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ data: session }) }));
     vi.stubGlobal("fetch", fetchMock);
-    await expect(signIn({ tenantId: "tenant", applicationId: "application",
-      email: "operator@example.invalid", password: "not-a-real-password" }))
-      .rejects.toMatchObject({ code: "same_origin_required" });
-    expect(fetchMock).not.toHaveBeenCalled();
+    await expect(signIn({ tenantId: session.scope.tenantId, applicationId: session.scope.applicationId,
+      email: "operator@example.invalid", password: "not-a-real-password" })).resolves.toMatchObject(session);
+    expect(fetchMock).toHaveBeenCalledWith("https://api.example.invalid/api/admin/session",
+      expect.objectContaining({ credentials: "omit", redirect: "error" }));
   });
 });

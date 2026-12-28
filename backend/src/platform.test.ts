@@ -30,6 +30,17 @@ describe("runtime configuration", () => {
     expect(() => readConfig({ DATABASE_URL, LOCAL_DB_PASSWORD: "x" })).toThrow(/Ambiguous/);
   });
 
+  it("accepts only unique canonical HTTPS browser origins", () => {
+    expect(readConfig({ WEB_ORIGINS: "https://console.example.invalid, https://admin.example.invalid" }).WEB_ORIGINS)
+      .toEqual(["https://console.example.invalid", "https://admin.example.invalid"]);
+    for (const WEB_ORIGINS of [
+      "http://console.example.invalid",
+      "https://console.example.invalid/",
+      "https://user@console.example.invalid",
+      "https://console.example.invalid,https://console.example.invalid",
+    ]) expect(() => readConfig({ WEB_ORIGINS })).toThrow(/WEB_ORIGINS/);
+  });
+
   it("accepts only canonical HTTPS issuer bases without credentials, query, or fragment", () => {
     expect(readConfig({ ISSUER_BASE_URL: "https://id.example.invalid/auth" }).ISSUER_BASE_URL)
       .toBe("https://id.example.invalid/auth");

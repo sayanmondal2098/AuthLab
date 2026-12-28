@@ -9,6 +9,7 @@ const schema = z.object({
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
   OIDC_TENANTS: z.string().min(1).optional(),
   OIDC_TRUST_PROXY: z.enum(["true", "false"]).default("false"),
+  WEB_ORIGINS: z.string().optional(),
   ISSUER_BASE_URL: z.string().refine(value => {
     try {
       const url = new URL(value);
@@ -40,10 +41,21 @@ export function readConfig(env: NodeJS.ProcessEnv) {
   }
   const config = parsed.data;
   const production = config.NODE_ENV === "production";
+  const webOrigins = config.WEB_ORIGINS?.split(",").map(origin => origin.trim()).filter(Boolean) ?? [];
+  if (new Set(webOrigins).size !== webOrigins.length || webOrigins.some(origin => {
+    try {
+      const url = new URL(origin);
+      return url.protocol !== "https:" || url.origin !== origin || !!url.username || !!url.password;
+    } catch {
+      return true;
+    }
+  })) {
+    throw new ConfigError("WEB_ORIGINS must be a comma-separated list of unique canonical HTTPS origins.");
+  }
   if (production && !config.DATABASE_URL) throw new ConfigError("DATABASE_URL required");
   if (config.LOCAL_DB_PASSWORD && config.DATABASE_URL) {
     throw new ConfigError("Ambiguous database configuration");
   }
-  return { ...config, HOST: config.HOST ?? (production ? "0.0.0.0" : "127.0.0.1") };
+  return { ...config, WEB_ORIGINS: webOrigins, HOST: config.HOST ?? (production ? "0.0.0.0" : "127.0.0.1") };
 }
 export type Config = ReturnType<typeof readConfig>;

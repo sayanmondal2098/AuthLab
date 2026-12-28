@@ -11,7 +11,7 @@ async function start() {
   log.level = config.LOG_LEVEL;
   const database = createDatabase(config);
   const issuers = await issuerRouter(config, database, process.env);
-  const server = createApp(database, log, issuers).listen(config.PORT, config.HOST, () => {
+  const server = createApp(database, log, issuers, config.WEB_ORIGINS).listen(config.PORT, config.HOST, () => {
     log.info({ port: config.PORT, databaseConfigured: !!database }, "listening");
   });
   server.on("error", () => {
