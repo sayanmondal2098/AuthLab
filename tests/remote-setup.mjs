@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
+import pg from "pg";
 import request from "supertest";
 import { createApp } from "../backend/src/app.ts";
 import { readConfig } from "../backend/src/platform/config.ts";
@@ -24,7 +25,7 @@ export async function verifyRemoteSetup({ admin, target }) {
     url.searchParams.set("channel_binding", "prefer");
     const email = `admin-${randomUUID()}@example.invalid`;
     const password = randomBytes(24).toString("base64url");
-    const config = await setup(url, email, password, createdRole => { role = createdRole; });
+    const config = await setup(url, email, password, "empty", createdRole => { role = createdRole; });
     assert.equal(new URL(config.databaseUrl).username, role);
     await assert.rejects(setup(url, email, password), /public schema is not empty/i);
 
@@ -55,7 +56,57 @@ export async function verifyRemoteSetup({ admin, target }) {
     await request(app).delete("/api/admin/session").set("Authorization", `Bearer ${token}`)
       .send({ tenantId: config.tenantId, applicationId: config.applicationId }).expect(200);
     await request(app).get(`${base}/users`).set("Authorization", `Bearer ${token}`).expect(401);
-    console.log("PASS isolated remote setup, nonempty database refusal, operator login and revocation");
+
+    const existingDatabase = "authlab_existing_" + randomBytes(8).toString("hex");
+    let existingRole;
+    let existingCreated = false;
+    let existingOwner;
+    try {
+      await admin.query("CREATE DATABASE " + existingDatabase);
+      existingCreated = true;
+      const existingUrl = new URL(url.href);
+      existingUrl.pathname = "/" + existingDatabase;
+      existingOwner = new pg.Client({ ...target, database: existingDatabase });
+      await existingOwner.connect();
+      await existingOwner.query('CREATE TABLE "SavedData" (id integer PRIMARY KEY, value text NOT NULL)');
+      await existingOwner.query('INSERT INTO "SavedData" VALUES (1, $1)', ["keep this row"]);
+      const existingEmail = `existing-${randomUUID()}@example.invalid`;
+      const existingPassword = randomBytes(24).toString("base64url");
+      const existingConfig = await setup(existingUrl, existingEmail, existingPassword, "preserve",
+        createdRole => { existingRole = createdRole; });
+      const retained = await existingOwner.query('SELECT value FROM "SavedData" WHERE id = 1');
+      assert.deepEqual(retained.rows, [{ value: "keep this row" }]);
+      await verifyStartupCredentials(existingConfig, existingEmail, existingPassword);
+    } finally {
+      await existingOwner?.end();
+      if (existingCreated) await admin.query("DROP DATABASE " + existingDatabase);
+      if (existingRole) await admin.query("DROP ROLE " + existingRole);
+    }
+
+    const conflictDatabase = "authlab_conflict_" + randomBytes(8).toString("hex");
+    let conflictCreated = false;
+    let conflictOwner;
+    try {
+      await admin.query("CREATE DATABASE " + conflictDatabase);
+      conflictCreated = true;
+      conflictOwner = new pg.Client({ ...target, database: conflictDatabase });
+      await conflictOwner.connect();
+      await conflictOwner.query('CREATE TABLE "Tenant" (id integer PRIMARY KEY)');
+      await conflictOwner.query('INSERT INTO "Tenant" VALUES (1)');
+      await conflictOwner.query('CREATE TABLE "SavedData" (id integer)');
+      await conflictOwner.query('CREATE INDEX "Tenant_slug_key" ON "SavedData" (id)');
+      const conflictUrl = new URL(url.href);
+      conflictUrl.pathname = "/" + conflictDatabase;
+      let conflictError;
+      try { await setup(conflictUrl, email, password, "preserve"); } catch (error) { conflictError = error; }
+      assert.match(conflictError?.message ?? "", /Tenant_slug_key/);
+      assert.equal((await conflictOwner.query('SELECT id FROM "Tenant"')).rows[0].id, 1);
+      assert.equal((await conflictOwner.query("SELECT to_regclass('public._prisma_migrations') AS migrations")).rows[0].migrations, null);
+    } finally {
+      await conflictOwner?.end();
+      if (conflictCreated) await admin.query("DROP DATABASE " + conflictDatabase);
+    }
+    console.log("PASS empty and additive remote setup, data preservation, conflict refusal, operator login and revocation");
   } finally {
     await runtime?.close();
     if (created) await admin.query("DROP DATABASE " + database);

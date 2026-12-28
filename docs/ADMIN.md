@@ -35,7 +35,7 @@ provisioning connection independently from the API.
 
 ## Using the Neon startup scripts
 
-For an existing, empty, **isolated development** Neon database, use
+For an existing **isolated development** Neon database, use
 `bash start-neon.sh` or `./start-neon.ps1` in PowerShell 7. Both require
 Node.js 24 and npm. Create a root `.env` file with `DATABASE_URL` set to the
 Neon owner connection string. This file is Git-ignored but contains a
@@ -52,16 +52,25 @@ The PostgreSQL driver cannot enforce `channel_binding=require`, so the scripts
 replace it with `prefer`; do not use them if channel binding must be mandatory.
 Only `sslmode` and `channel_binding` URL query options are supported.
 
-The first run asks you to choose an AuthLab administrator email and a new
-password of 15 to 256 characters. Do not enter your Neon database credentials.
-The password is hidden while typing; press Enter and repeat it to confirm.
-Keep the AuthLab credentials for subsequent starts and browser sign-in.
-The script asks for explicit approval: answer `yes` only for an isolated
-development branch without sensitive data if you approve schema and role
-changes. Answer `no` or press Enter to cancel. It verifies that the public
-schema is empty, applies migrations and creates a uniquely named restricted
-runtime role. It verifies runtime role flags and an unscoped RLS query, creates
-a tenant and platform application, and sets an IDENTITY operator password.
+The first run lets you choose an AuthLab administrator email and password.
+Passwords must be 15 to 256 characters; any characters are allowed (there are
+no uppercase, number or symbol requirements). Do not enter your Neon database
+credentials. Passwords are hidden while typing; press Enter and repeat it to
+confirm. Keep the AuthLab credentials for subsequent starts and browser
+sign-in.
+
+Choose option 1 when the public schema is empty. Choose option 2 to preserve
+existing tables and data while adding AuthLab objects to `public`; this does
+not import existing data into AuthLab. Back up first. Before migrations, the
+script refuses name conflicts with AuthLab tables, types, functions, indexes,
+or migration history. It applies AuthLab's initial migration and records it as
+the baseline before applying remaining migrations. Then it asks for explicit
+approval: type `YES` only for
+an isolated development database that is safe to modify and when you approve
+schema changes and creating a restricted login role. `NO` or Enter cancels.
+It creates a uniquely named restricted runtime role, verifies runtime role
+flags and an unscoped RLS query, creates a tenant and platform application, and
+sets an IDENTITY operator password.
 It prints the UUIDs needed to sign in and starts the frontend and backend.
 Only the runtime connection and non-secret sign-in identifiers are saved in
 `backend/.authlab-remote/config.json`. On Unix the directory and file are
@@ -76,9 +85,9 @@ the saved tenant and application before starting with the restricted connection,
 without creating another operator or applying migrations. The temporary
 verification session is immediately revoked. Sign in through the browser. For a
 different database, first stop the app and preserve or securely remove the
-specific saved configuration, then run setup again. An existing public schema
-is never reset, overwritten or
-automatically reused. If initialization fails after migrations or role
+specific saved configuration, then run setup again. The public schema is never
+reset or cleared; option 2 adds AuthLab objects when no names conflict. If
+initialization fails after migrations or role
 creation, the database may be partially initialized; inspect its migration
 state and the named role before deciding how to recover. The scripts do not
 automatically roll back remote changes.

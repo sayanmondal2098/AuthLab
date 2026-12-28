@@ -65,13 +65,17 @@ The first run reads the URL from `.env` and asks you to choose an AuthLab
 administrator email address and a new password of 15 to 256 characters. These
 are for AuthLab, not your Neon database credentials. The password stays hidden
 as you type; press Enter and then enter it again to confirm. Keep these
-credentials for later starts and browser sign-in. The script asks for
-confirmation before modifying an empty development database: answer `yes` only
-if it is an isolated development branch without sensitive data and you approve
-schema and role changes. Answer `no` or press Enter to cancel. It applies
-migrations, creates a restricted runtime role and provisions an IDENTITY
-operator. It does not create a Neon
-project or branch. It refuses to initialize a nonempty public schema.
+credentials for later starts and browser sign-in. Choose option 1 for an empty
+public schema, or option 2 to preserve existing tables and data while adding
+AuthLab objects in `public`. Option 2 stops before migrations if existing
+objects conflict with AuthLab names; it does not import existing data into
+AuthLab. Back up the database first. The option applies AuthLab's initial
+migration and records it as the baseline before applying remaining migrations.
+The script asks for explicit approval:
+type `YES` only if the isolated development database is safe to modify and you
+approve schema changes and creating a restricted login role. `NO` or Enter
+cancels. It provisions an IDENTITY operator and does not create a Neon project
+or branch.
 Every subsequent run prompts for an administrator email and hidden password,
 verifies them before starting, checks `.env` targets the same database, and uses
 the restricted runtime connection saved in `backend/.authlab-remote/config.json`,
