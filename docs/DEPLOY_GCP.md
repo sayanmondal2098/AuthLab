@@ -133,6 +133,14 @@ GRANT SELECT (migration_name, checksum, finished_at, rolled_back_at)
 ON public._prisma_migrations TO authlab_history;
 ```
 
+On the provisioning Windows account, run `./infra/history.ps1` to check the
+locally encrypted reader credential against Neon. The file under
+`backend/.authlab-remote/history.dpapi` is bound to that account. Never
+commit or copy it. After authenticating GitHub CLI and checking the protected
+production environment, `./infra/history.ps1 -Publish` repeats the checks
+and sets or replaces only the production environment secret
+`NEON_HISTORY_URL` for `sayanmondal2098/AuthLab` via standard input.
+
 The checker uses verified TLS and a read-only transaction. It verifies the
 login, rejects role memberships, elevated flags, database or public schema
 creation and excess access to tables and columns in the public schema.
