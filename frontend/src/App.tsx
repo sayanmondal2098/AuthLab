@@ -1,4 +1,6 @@
-import { Component, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Component, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { AdminApiError, adminOperations, adminRequest, signIn, signOut,
+  type AdminOperation, type AdminSession } from "./admin";
 import {
   Activity, AppWindow, ArrowDownUp, ArrowRight, BookOpen, Boxes, Braces, Check,
   ChevronLeft, ChevronRight, CircleHelp, ClipboardList, Database,
@@ -20,35 +22,25 @@ type Section = {
 const sections: Section[] = [
   { id: "overview", label: "Overview", group: "WORKSPACE", icon: LayoutDashboard, description: "Your identity infrastructure at a glance.", availability: "" },
   { id: "tenants", label: "Tenants", group: "DIRECTORY", icon: Globe2, description: "Organize independent identity boundaries.", availability: "Tenant provisioning is currently an offline operator task. There is no tenant management API." },
-  { id: "users", label: "Users", group: "DIRECTORY", icon: UsersRound, description: "Manage identities within a tenant.", availability: "The administrative API supports user provisioning and password resets. Console access requires secure sign-in, which is not yet available." },
-  { id: "groups", label: "Groups", group: "DIRECTORY", icon: Users, description: "Organize identities and access together.", availability: "The administrative API supports groups and memberships. Console access requires secure sign-in, which is not yet available." },
-  { id: "roles", label: "Roles", group: "ACCESS CONTROL", icon: ShieldCheck, description: "Define reusable sets of permissions.", availability: "The administrative API supports roles and grants. The role-permission matrix is not yet available in the console." },
-  { id: "permissions", label: "Permissions", group: "ACCESS CONTROL", icon: KeyRound, description: "Define the actions applications can authorize.", availability: "The administrative API supports permissions. Console management requires secure sign-in, which is not yet available." },
-  { id: "policies", label: "Policies", group: "ACCESS CONTROL", icon: GitBranch, description: "Refine access with authorization policies.", availability: "The administrative API supports policies and permission simulation. The console editor and simulator are not yet available." },
+  { id: "users", label: "Users", group: "DIRECTORY", icon: UsersRound, description: "Manage identities within a tenant.", availability: "" },
+  { id: "groups", label: "Groups", group: "DIRECTORY", icon: Users, description: "Organize identities and access together.", availability: "" },
+  { id: "roles", label: "Roles", group: "ACCESS CONTROL", icon: ShieldCheck, description: "Define reusable sets of permissions.", availability: "" },
+  { id: "permissions", label: "Permissions", group: "ACCESS CONTROL", icon: KeyRound, description: "Define the actions applications can authorize.", availability: "" },
+  { id: "policies", label: "Policies", group: "ACCESS CONTROL", icon: GitBranch, description: "Refine access with authorization policies.", availability: "" },
   { id: "applications", label: "Applications", group: "AUTHENTICATION", icon: AppWindow, description: "Register applications that use AuthLab.", availability: "Application registration is not yet available through the console or administrative API." },
   { id: "oauth", label: "OAuth & OIDC", group: "AUTHENTICATION", icon: ArrowDownUp, description: "Configure standards-based identity flows.", availability: "The OAuth and OpenID Connect issuer, discovery, and client configuration are not implemented." },
   { id: "saml", label: "SAML", group: "AUTHENTICATION", icon: Network, description: "Manage enterprise federation.", availability: "SAML identity-provider flows and configuration are not implemented." },
-  { id: "sessions", label: "Sessions", group: "AUTHENTICATION", icon: Activity, description: "Review and revoke active sessions.", availability: "The administrative API can list and revoke sessions in an authorized application. Console access requires secure sign-in." },
+  { id: "sessions", label: "Sessions", group: "AUTHENTICATION", icon: Activity, description: "Review and revoke active sessions.", availability: "" },
   { id: "mfa", label: "Multi-factor auth", group: "AUTHENTICATION", icon: Fingerprint, description: "Add another layer of account protection.", availability: "MFA, recovery codes, and passkeys are not implemented." },
   { id: "health", label: "Site health", group: "MONITORING", icon: Activity, description: "Check service status and browser errors.", availability: "" },
   { id: "audit", label: "Audit logs", group: "MONITORING", icon: ClipboardList, description: "Review administrative activity.", availability: "Audit records are stored by the backend, but an audit log API and console are not yet available." },
   { id: "security", label: "Security events", group: "MONITORING", icon: ShieldAlert, description: "Investigate security-relevant activity.", availability: "Security event storage exists, but an event API and console are not yet available." },
-  { id: "playground", label: "API playground", group: "DEVELOPER", icon: Braces, description: "Explore authenticated API requests.", availability: "The interactive API playground requires secure console authentication, which is not yet implemented." },
+  { id: "playground", label: "API playground", group: "DEVELOPER", icon: Braces, description: "Run scoped administrative API operations.", availability: "" },
   { id: "settings", label: "Settings", group: "DEVELOPER", icon: Settings2, description: "Configure your AuthLab deployment.", availability: "System settings are configured by the operator. A settings API is not yet available." },
   { id: "docs", label: "Documentation", group: "DEVELOPER", icon: BookOpen, description: "Explore the administrative API.", availability: "" },
 ];
 
-const operations = [
-  { method: "GET", path: "/users", duty: "IDENTITY", detail: "List tenant users (platform application)" },
-  { method: "POST", path: "/users", duty: "IDENTITY", detail: "Create a user (platform application)" },
-  { method: "POST", path: "/users/{userId}/reset-password", duty: "IDENTITY", detail: "Replace a user's password" },
-  { method: "GET", path: "/users/{userId}/sessions", duty: "IDENTITY", detail: "List active application sessions" },
-  { method: "GET", path: "/groups", duty: "ACCESS", detail: "List tenant groups (platform application)" },
-  { method: "GET", path: "/roles", duty: "ACCESS", detail: "List application roles" },
-  { method: "GET", path: "/permissions", duty: "ACCESS", detail: "List application permissions" },
-  { method: "GET", path: "/policies", duty: "ACCESS", detail: "List application policies" },
-  { method: "POST", path: "/simulate", duty: "REVIEW", detail: "Simulate an authorization decision" },
-];
+const managementPages = new Set(["users", "groups", "roles", "permissions", "policies", "sessions", "playground"]);
 
 function probeLabel(state: ProbeState, success: string) {
   return state === "checking" ? "Checking" : state === "available" ? success : "Unavailable";
@@ -79,6 +71,8 @@ class PageBoundary extends Component<{
 
 function App() {
   const [active, setActive] = useState("overview");
+  const [session, setSession] = useState<AdminSession | null>(null);
+  const [authNotice, setAuthNotice] = useState("");
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [menuOpen, setMenuOpen] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -131,6 +125,34 @@ function App() {
     setMenuOpen(false);
   }
 
+  async function handleSignOut() {
+    if (!session) return;
+    const currentSession = session;
+    setSession(null);
+    try {
+      await signOut(currentSession);
+      setAuthNotice("");
+    } catch {
+      setAuthNotice("This browser is signed out, but the server could not confirm revocation. The session expires automatically.");
+    }
+  }
+
+  function handleSessionExpired() {
+    setSession(null);
+    setAuthNotice("Your operator session is no longer valid. Sign in again to continue.");
+  }
+
+  useEffect(() => {
+    if (!session) return;
+    const remaining = Date.parse(session.expiresAt) - Date.now();
+    if (!Number.isFinite(remaining) || remaining <= 0) {
+      handleSessionExpired();
+      return;
+    }
+    const timeout = window.setTimeout(handleSessionExpired, Math.min(remaining, 2_147_483_647));
+    return () => window.clearTimeout(timeout);
+  }, [session]);
+
   return (
     <div className="app-shell" data-theme={theme}>
       {menuOpen && <button className="scrim" aria-label="Close navigation" onClick={() => setMenuOpen(false)} />}
@@ -173,7 +195,10 @@ function App() {
             <button className="icon-button" aria-label={theme === "light" ? "Switch to dark theme" : "Switch to light theme"} onClick={() => setTheme(theme === "light" ? "dark" : "light")}>
               {theme === "light" ? <Moon size={18} /> : <Sun size={18} />}
             </button>
-            <div className="avatar" aria-label="Not signed in"><LockKeyhole size={15} /></div>
+            {session
+              ? <><span className="signed-in-as">{session.user.duty} · {session.user.email}</span>
+                  <button className="button secondary sign-out" onClick={() => void handleSignOut()}>Sign out</button></>
+              : <div className="avatar" aria-label="Not signed in"><LockKeyhole size={15} /></div>}
           </div>
         </header>
 
@@ -189,19 +214,218 @@ function App() {
           {browserIssues.length > 0 && active !== "health" && <div className="browser-alert" role="status">
             A browser error was detected. <button onClick={() => navigate("health")}>View Site health</button>
           </div>}
+          {authNotice && <p className="config-error" role="status">{authNotice}</p>}
           <PageBoundary key={active} onError={() => recordBrowserIssue("render")}>
             {active === "overview"
               ? <Overview health={health} ready={ready} configError={configError} navigate={navigate} />
               : active === "health"
                 ? <SiteHealth health={health} ready={ready} configError={configError}
                     issues={browserIssues} clearIssues={() => setBrowserIssues([])} />
-                : active === "docs" ? <Documentation /> : <Unavailable section={current} navigate={navigate} />}
+                : active === "docs" ? <Documentation />
+                  : managementPages.has(active)
+                    ? session
+                      ? <AdminWorkspace key={`${active}-${session.sessionId}`} section={active} session={session}
+                          onSessionExpired={handleSessionExpired} />
+                      : <SignIn onSignIn={async values => {
+                          const authenticated = await signIn(values);
+                          setSession(authenticated);
+                          setAuthNotice("");
+                        }} />
+                    : <Unavailable section={current} navigate={navigate} />}
           </PageBoundary>
           <footer className="footer"><span><span className="footer-mark">◆</span> AUTHLAB <span className="footer-divider">/</span> IDENTITY, CLEARLY.</span><span>FOUNDATION RELEASE <span className="footer-divider">·</span> NO DEMO DATA</span></footer>
         </div>
       </main>
     </div>
   );
+}
+
+function apiErrorMessage(error: unknown) {
+  if (!(error instanceof AdminApiError)) return "Could not reach the API. Check the service and try again.";
+  if (error.code === "same_origin_required") return "Protected console access requires the frontend and API to use the same origin.";
+  if (error.status === 401) return "Sign-in failed or this operator does not have access to that application scope.";
+  if (error.status === 403) return "This operator duty is not permitted to perform that operation.";
+  if (error.status === 404) return "The requested record was not found in this scope.";
+  if (error.status === 409) return "The change conflicts with existing data or access rules.";
+  if (error.status === 429) return "Too many attempts or password operations are in progress. Try again shortly.";
+  if (error.status === 503) return "The API is unavailable or its database is not ready.";
+  return `The API request failed (${error.code}).`;
+}
+
+function SignIn({ onSignIn }: { onSignIn: (values: {
+  tenantId: string; applicationId: string; email: string; password: string;
+}) => Promise<void> }) {
+  const [tenantId, setTenantId] = useState("");
+  const [applicationId, setApplicationId] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setMessage("");
+    try {
+      await onSignIn({ tenantId, applicationId, email, password });
+      setPassword("");
+    } catch (error) {
+      setMessage(apiErrorMessage(error));
+      setPassword("");
+    } finally { setBusy(false); }
+  }
+
+  return <section className="panel sign-in-panel">
+    <div className="panel-head"><div><p className="mini-label">SCOPED OPERATOR ACCESS</p>
+      <h2>Sign in to AuthLab</h2></div><div className="panel-icon"><LockKeyhole size={18} /></div></div>
+    <p className="panel-intro">Use a provisioned operator account. Access is limited to the selected tenant and application; your short-lived session stays in this page's memory.</p>
+    <form className="sign-in-form" onSubmit={event => void submit(event)}>
+      <label>Tenant ID<input required autoComplete="off" spellCheck={false} value={tenantId}
+        onChange={event => setTenantId(event.target.value)} placeholder="UUID" /></label>
+      <label>Application ID<input required autoComplete="off" spellCheck={false} value={applicationId}
+        onChange={event => setApplicationId(event.target.value)} placeholder="UUID" /></label>
+      <label>Email<input required type="email" autoComplete="username" value={email}
+        onChange={event => setEmail(event.target.value)} /></label>
+      <label>Password<input required type="password" autoComplete="current-password" value={password}
+        onChange={event => setPassword(event.target.value)} /></label>
+      {message && <p className="config-error" role="alert">{message}</p>}
+      <button className="button primary" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+    </form>
+    <p className="docs-note">No operator account is created here. Provision credentials offline and never use a normal end-user account for administration.</p>
+  </section>;
+}
+
+const sectionPaths: Record<string, string[]> = {
+  users: ["/users"],
+  groups: ["/groups"],
+  roles: ["/roles"],
+  permissions: ["/permissions"],
+  policies: ["/policies"],
+  sessions: ["/users/:userId/sessions"],
+};
+
+function AdminWorkspace({ section, session, onSessionExpired }: {
+  section: string; session: AdminSession; onSessionExpired: () => void;
+}) {
+  const [selectedKey, setSelectedKey] = useState("");
+  const [pathValues, setPathValues] = useState<Record<string, string>>({});
+  const [body, setBody] = useState("");
+  const [result, setResult] = useState<unknown>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const available = adminOperations.filter(operation =>
+    operation.duty === session.user.duty && (!operation.platform || session.scope.platform) &&
+    (section === "playground" || (section === "policies" && operation.path === "/simulate") ||
+      (sectionPaths[section] ?? []).some(path => operation.path.startsWith(path))),
+  );
+  const preferred = section === "playground"
+    ? session.user.duty === "IDENTITY" ? "get /users"
+      : session.user.duty === "ACCESS" ? session.scope.platform ? "get /groups" : "get /roles"
+        : "post /simulate"
+    : section === "policies" ? "get /policies"
+      : section === "sessions" ? "get /users/:userId/sessions"
+        : `get ${sectionPaths[section]?.[0] ?? ""}`;
+  const selected = available.find(operation => `${operation.method} ${operation.path}` === selectedKey) ??
+    available.find(operation => `${operation.method} ${operation.path}` === preferred);
+  const fields = selected?.path.match(/:(\w+)/g)?.map(value => value.slice(1)) ?? [];
+
+  useEffect(() => {
+    if (!selected) {
+      setSelectedKey("");
+      return;
+    }
+    const key = `${selected.method} ${selected.path}`;
+    setSelectedKey(key);
+    setPathValues({});
+    setBody(selected.body ?? "");
+    setResult(undefined);
+    setError("");
+  }, [section, session.sessionId]);
+
+  async function execute(operation: AdminOperation, values: Record<string, string>, inputBody: string) {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await adminRequest(session, operation, values, inputBody);
+      setResult(response);
+    } catch (requestError) {
+      setResult(undefined);
+      if (requestError instanceof AdminApiError && requestError.status === 401) onSessionExpired();
+      setError(requestError instanceof Error && !(requestError instanceof AdminApiError)
+        ? requestError.message : apiErrorMessage(requestError));
+    } finally { setBusy(false); }
+  }
+
+  useEffect(() => {
+    if (selected && selected.method === "get" && fields.length === 0) {
+      void execute(selected, {}, selected.body ?? "");
+    }
+  }, [selectedKey, session.sessionId]);
+
+  function selectOperation(value: string) {
+    const operation = available.find(item => `${item.method} ${item.path}` === value);
+    setSelectedKey(value);
+    setPathValues({});
+    setBody(operation?.body ?? "");
+    setResult(undefined);
+    setError("");
+  }
+
+  if (available.length === 0) {
+    return <section className="panel unavailable-panel">
+      <h2>No operations for this operator</h2>
+      <p>Your {session.user.duty} duty or selected application scope does not provide access to this section.</p>
+    </section>;
+  }
+
+  return <section className="panel admin-workspace">
+    <div className="panel-head"><div><p className="mini-label">{session.user.duty} · {session.scope.platform ? "PLATFORM" : "APPLICATION"}</p>
+      <h2>{section === "playground" ? "Administrative API" : `${sections.find(item => item.id === section)?.label} data`}</h2></div>
+      {selected?.method === "get" && <button className="button secondary" disabled={busy || fields.length > 0}
+        onClick={() => selected && void execute(selected, {}, body)}><RefreshCw size={14} /> Refresh</button>}
+    </div>
+    <p className="panel-intro">Requests use this operator session's server-enforced tenant, application, and duty scope. The browser does not store the session after you leave or reload.</p>
+    <div className="admin-controls">
+      <label>Operation<select value={selected ? `${selected.method} ${selected.path}` : ""}
+        onChange={event => selectOperation(event.target.value)}>
+        {available.map(operation => <option key={`${operation.method} ${operation.path}`}
+          value={`${operation.method} ${operation.path}`}>{operation.method.toUpperCase()} {operation.path}</option>)}
+      </select></label>
+      {fields.map(field => <label key={field}>{field}<input autoComplete="off" spellCheck={false}
+        value={pathValues[field] ?? ""} onChange={event => setPathValues(current => ({ ...current, [field]: event.target.value }))} /></label>)}
+      {selected?.body !== undefined && <label className="json-input">JSON request body
+        <textarea spellCheck={false} value={body} onChange={event => setBody(event.target.value)} />
+        <small>Request contents are held in page memory only. Avoid pasting secrets on a shared screen.</small>
+      </label>}
+      <button className="button primary" disabled={busy || !selected || fields.some(field => !pathValues[field])}
+        onClick={() => selected && void execute(selected, pathValues, body)}>{busy ? "Working…" : "Run operation"}</button>
+    </div>
+    {error && <p className="config-error" role="alert">{error}</p>}
+    <div className="response-panel" aria-live="polite">
+      <div className="response-heading"><strong>Response</strong>{selected && <code>{selected.method.toUpperCase()} {selected.path}</code>}</div>
+      {result === undefined ? <p className="health-empty">Run an operation to view scoped data.</p> : <DataView value={result} />}
+    </div>
+  </section>;
+}
+
+function DataView({ value }: { value: unknown }) {
+  if (Array.isArray(value) && value.length === 0) return <p className="health-empty">No records found in this scope.</p>;
+  if (Array.isArray(value) && value.every(isRecord)) {
+    const columns = [...new Set(value.flatMap(item => Object.keys(item)))];
+    return <div className="table-wrap"><table><thead><tr>{columns.map(key => <th key={key}>{key}</th>)}</tr></thead>
+      <tbody>{value.map((item, index) => <tr key={index}>{columns.map(key => <td key={key}>
+        {formatValue(item[key])}</td>)}</tr>)}</tbody></table></div>;
+  }
+  return <pre className="json-output">{JSON.stringify(value, null, 2)}</pre>;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function formatValue(value: unknown) {
+  if (value === null || value === undefined) return "—";
+  return typeof value === "object" ? JSON.stringify(value) : String(value);
 }
 
 function SiteHealth({ health, ready, configError, issues, clearIssues }: {
@@ -221,8 +445,8 @@ function SiteHealth({ health, ready, configError, issues, clearIssues }: {
       detail: configError || "The API origin format is valid. Connectivity is checked separately." },
     { name: "Database migrations", state: "Not checked",
       detail: "Readiness does not verify migrations. Run npm run db:status with a separate migration connection." },
-    { name: "Console sign-in", state: "Not available",
-      detail: "Operator sign-in is not implemented. Protected dashboard features remain unavailable." },
+    { name: "Console sign-in", state: "Available",
+      detail: "Provisioned operators can sign in with their tenant and application scope." },
   ];
   return <div className="health-sections">
     <section className="panel" aria-labelledby="health-checks-heading">
@@ -249,7 +473,7 @@ function SiteHealth({ health, ready, configError, issues, clearIssues }: {
             <time dateTime={issue.time}>{new Date(issue.time).toLocaleTimeString()}</time>
           </li>)}
         </ul>}
-      <p className="docs-note">Errors before this page loaded and errors handled by the application may not appear. Protected persistent user error history is not available until secure sign-in is implemented.</p>
+      <p className="docs-note">Errors before this page loaded and errors handled by the application may not appear. Persistent error history is not available.</p>
     </section>
   </div>;
 }
@@ -278,16 +502,16 @@ function Overview({ health, ready, configError, navigate }: {
     <div className="status-grid" aria-live="polite">
       <StatusCard icon={Activity} title="API service" value={probeLabel(health, "Operational")} state={health} description="Public liveness endpoint" />
       <StatusCard icon={Database} title="Database" value={probeLabel(ready, "Ready")} state={ready} description="API readiness endpoint" />
-      <StatusCard icon={LockKeyhole} title="Console sign-in" value="Not available" state="unavailable" description="OIDC authentication pending" />
+      <StatusCard icon={LockKeyhole} title="Console sign-in" value="Operator access" state="available" description="Scoped, short-lived sessions" />
     </div>
 
     <div className="content-grid">
       <section className="panel access-panel">
         <div className="panel-head"><div><p className="mini-label">YOUR WORKSPACE</p><h2>Access overview</h2></div><div className="panel-icon"><ShieldCheck size={18} /></div></div>
         <div className="empty-visual"><div className="empty-ring"><LockKeyhole size={24} /></div><span className="empty-spark spark-one">✳</span><span className="empty-spark spark-two">✦</span></div>
-        <h3>Secure sign-in is coming</h3>
-        <p>Interactive authentication is not implemented. User, role, and activity data cannot be displayed until a secure session is available.</p>
-        <span className="inline-tag"><span /> AUTHENTICATION PENDING</span>
+        <h3>Sign in to manage identity</h3>
+        <p>Protected user, group, role, and policy data is available to provisioned operators with the matching duty and application scope.</p>
+        <span className="inline-tag"><span /> OPERATOR SESSION REQUIRED</span>
       </section>
       <section className="panel getting-started">
         <div className="panel-head"><div><p className="mini-label">GETTING STARTED</p><h2>Build with confidence</h2></div><div className="panel-icon"><BookOpen size={18} /></div></div>
@@ -325,27 +549,27 @@ function Documentation() {
   const [search, setSearch] = useState("");
   const [duty, setDuty] = useState("ALL");
   const [page, setPage] = useState(0);
-  const filtered = useMemo(() => operations.filter(operation =>
+  const filtered = useMemo(() => adminOperations.filter(operation =>
     (duty === "ALL" || operation.duty === duty) &&
-    `${operation.method} ${operation.path} ${operation.detail}`.toLowerCase().includes(search.toLowerCase()),
+    `${operation.method} ${operation.path} ${operation.duty}`.toLowerCase().includes(search.toLowerCase()),
   ), [search, duty]);
-  const pages = Math.max(1, Math.ceil(filtered.length / 5));
-  const visible = filtered.slice(page * 5, page * 5 + 5);
+  const pages = Math.max(1, Math.ceil(filtered.length / 10));
+  const visible = filtered.slice(page * 10, page * 10 + 10);
 
   return <section className="panel documentation">
-    <div className="panel-head"><div><p className="mini-label">REFERENCE</p><h2>Administrative API</h2></div><span className="inline-tag"><span /> SELECTED OPERATIONS</span></div>
-    <p className="panel-intro">These existing endpoints require an operator session and the indicated duty. The console cannot make authenticated requests yet.</p>
+    <div className="panel-head"><div><p className="mini-label">REFERENCE</p><h2>Administrative API</h2></div><span className="inline-tag"><span /> {adminOperations.length} OPERATIONS</span></div>
+    <p className="panel-intro">Existing administrative operations require an operator session and the indicated duty. Sign in to run them from the API playground.</p>
     <div className="base-path"><span>BASE PATH</span><code>/api/admin/tenants/{"{tenantId}"}/applications/{"{applicationId}"}</code></div>
     <div className="table-controls">
       <label className="search-field"><Search size={16} /><span className="sr-only">Search API operations</span><input value={search} onChange={event => { setSearch(event.target.value); setPage(0); }} placeholder="Search operations..." /></label>
       <label className="filter-field"><span className="sr-only">Filter by duty</span><select value={duty} onChange={event => { setDuty(event.target.value); setPage(0); }}><option value="ALL">All duties</option><option>IDENTITY</option><option>ACCESS</option><option>REVIEW</option></select></label>
     </div>
     <div className="table-wrap"><table><thead><tr><th>METHOD</th><th>ENDPOINT</th><th>DUTY</th><th>DESCRIPTION</th></tr></thead><tbody>
-      {visible.map(operation => <tr key={`${operation.method} ${operation.path}`}><td><span className={`method ${operation.method.toLowerCase()}`}>{operation.method}</span></td><td><code>{operation.path}</code></td><td>{operation.duty}</td><td>{operation.detail}</td></tr>)}
+      {visible.map(operation => <tr key={`${operation.method} ${operation.path}`}><td><span className={`method ${operation.method}`}>{operation.method.toUpperCase()}</span></td><td><code>{operation.path.replace(/:(\w+)/g, "{$1}")}</code></td><td>{operation.duty}</td><td>{operation.platform ? "Platform scope" : "Selected application scope"}</td></tr>)}
     </tbody></table>
     {visible.length === 0 && <p className="table-empty">No operations match your search.</p>}</div>
     <div className="pagination"><span>{filtered.length} {filtered.length === 1 ? "operation" : "operations"} · Page {page + 1} of {pages}</span><div><button className="icon-button" aria-label="Previous page" disabled={page === 0} onClick={() => setPage(page - 1)}><ChevronLeft size={17} /></button><button className="icon-button" aria-label="Next page" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}><ChevronRight size={17} /></button></div></div>
-    <p className="docs-note">This is a selected reference, not a complete API contract. See the repository's OpenAPI specification for all operations.</p>
+    <p className="docs-note">This lists implemented management APIs. Tenant provisioning, application registration, OAuth/OIDC client setup, SAML, MFA, audit-log browsing, and security-event browsing are not implemented.</p>
   </section>;
 }
 

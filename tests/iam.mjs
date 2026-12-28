@@ -54,6 +54,23 @@ export async function verifyIam({ fixtures, owner, runtime }) {
   }), 1);
   assert.equal(await owner.auditLog.count({ where: { ...platform,
     targetId: credentialOperator.userId, action: "setOperatorCredentials" } }), 2);
+  const signedIn = await request(app).post("/api/admin/session").send({
+    ...platform, email: credentialInput.email, password: credentialInput.password,
+  }).expect(200);
+  assert.equal(signedIn.body.data.user.id, credentialOperator.userId);
+  assert.equal(signedIn.body.data.user.duty, "IDENTITY");
+  await request(app).post("/api/admin/session").send({
+    tenantId: platform.tenantId, applicationId: a.scope.applicationId,
+    email: credentialInput.email, password: credentialInput.password,
+  }).expect(401);
+  await api(platform, signedIn.body.data)("get", "/users");
+  await request(app).post("/api/admin/session").send({
+    ...platform, email: credentialInput.email, password: "incorrect password",
+  }).expect(401);
+  await request(app).delete("/api/admin/session")
+    .set("Authorization", "Bearer " + signedIn.body.data.token)
+    .send(platform).expect(200, { data: { signedOut: true } });
+  await api(platform, signedIn.body.data)("get", "/users", null, 401);
   await api(platform, null)("get", "/users", null, 401);
   await api(b.scope, access)("get", "/roles", null, 401);
   await api(foreign.scope, access)("get", "/roles", null, 401);

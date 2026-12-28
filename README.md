@@ -3,12 +3,13 @@
 Sayan Mondal's self-hostable identity and access management project for personal
 applications and cybersecurity research.
 
-**Foundation only.** The React console shell and Express API run locally with
+**Foundation only.** The React console and Express API run locally with
 PostgreSQL. The [administrative API](docs/ADMIN.md) uses scoped operator
-sessions, role grants and attribute policies. The console displays public
-health probes and an API reference; its management controls are not yet
-implemented. An experimental tenant OIDC subset exists, but operator
-sign-in and SAML are pending. Do not use this build to protect real services.
+sessions, role grants and attribute policies. The console supports operator
+sign-in and the existing user, group, role, permission, policy, session and
+decision APIs. Tenant provisioning, application registration, OAuth/OIDC
+client setup, SAML, MFA, audit-log browsing and security-event browsing are
+not implemented. Do not use this build to protect real services.
 
 ## Run the full stack
 
@@ -48,8 +49,9 @@ The production build uses relative asset paths and can be served under
 `VITE_API_ORIGIN` at build time to the canonical HTTPS API origin, without a
 path or trailing slash. Without it, probes use the current origin; the local
 Vite proxy handles them during development. Only the public health and
-readiness endpoints allow cross-origin requests. Protected API access and
-OIDC console sign-in are not implemented.
+readiness endpoints allow cross-origin requests. Console sign-in is same-origin
+and uses provisioned operator credentials; it is separate from ordinary
+end-user OIDC sign-in.
 For a local database, copy [.env.example](.env.example) to
 `backend/.env.local` and set `DATABASE_URL` there. Use an isolated development
 database. The root `.env` is deliberately ignored by the development scripts.
@@ -69,12 +71,16 @@ Never put credentials in Git, browser variables or logs.
 | `npm start` | Run the compiled API with process environment settings |
 | `npm run probe` | Run the [SDK example](examples/check.ts) against the local API |
 | `npm run generate` | Refresh Prisma after changing the [schema](database/schema.prisma) |
+| `npm run db:ids` | Show local tenant and application UUIDs for console setup |
+| `npm run db:operator -- <tenant> <platform-app> <duty> <operator> platform` | Provision a local console operator using credentials from stdin |
+| `npm run db:scope -- <tenant> <application> <duty> <operator>` | Grant an existing operator a local application scope |
 
 ## Identity and authorization
 
-The [operator guide](docs/ADMIN.md) covers session issuance, the three
-administrative duties and examples. The [OpenAPI contract](packages/openapi.yaml)
-includes 36 protected operations. Run `npm run openapi` to refresh it.
+The [operator guide](docs/ADMIN.md) covers console sign-in, local operator
+provisioning, the three administrative duties and examples. The
+[OpenAPI contract](packages/openapi.yaml) includes 36 protected operations.
+Run `npm run openapi` to refresh it.
 The database integration suite exercises tenant and application isolation,
 session ownership, role escalation and policy denial using real HTTP requests.
 
@@ -91,11 +97,11 @@ authorization code with PKCE, ID tokens and rotating refresh tokens, with
 per-account login rate limiting. See the [architecture](docs/ARCHITECTURE.md)
 for its configuration boundaries and test limitations.
 
-Interactive operator login, self-service password reset, MFA, recovery codes,
-passkeys, client credentials and SAML identity-provider flows are not
-implemented. The OIDC subset has not been formally conformance-tested.
-Administrative session revocation does not provide an interactive
-session-management interface.
+Self-service password reset, MFA, recovery codes, passkeys, client credentials
+and SAML identity-provider flows are not implemented. The OIDC subset has not
+been formally conformance-tested. Operators can list and revoke ordinary
+users' sessions in the console; each operator can revoke their own console
+session by signing out.
 
 ## Database
 

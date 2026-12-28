@@ -1,12 +1,14 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { signIn } from "./admin";
 import { apiOrigin, checkProbe } from "./api";
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 function mockProbes(ready = true) {
@@ -17,36 +19,37 @@ function mockProbes(ready = true) {
 }
 
 describe("console", () => {
-  it("shows live probe results and makes unfinished authentication explicit", async () => {
+  it("shows live probe results and explains operator access", async () => {
     mockProbes(false);
     render(<App />);
     expect(await screen.findByText("Operational")).toBeInTheDocument();
     expect(await screen.findByText("Unavailable")).toBeInTheDocument();
-    expect(screen.getByText("Secure sign-in is coming")).toBeInTheDocument();
-    expect(screen.getByText(/interactive authentication is not implemented/i)).toBeInTheDocument();
+    expect(screen.getByText("Sign in to manage identity")).toBeInTheDocument();
+    expect(screen.getByText(/provisioned operators with the matching duty/i)).toBeInTheDocument();
     expect(screen.getByText(/do not use this build to protect real services/i)).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledWith("/api/health", expect.objectContaining({ credentials: "omit" }));
   });
 
-  it("supports theme changes and marks unfinished management controls", () => {
+  it("supports theme changes and requests sign-in before protected user data", () => {
     mockProbes();
     const { container } = render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Switch to dark theme" }));
     expect(container.querySelector(".app-shell")).toHaveAttribute("data-theme", "dark");
     fireEvent.click(screen.getByRole("button", { name: "Users" }));
     expect(screen.getByRole("heading", { name: "Users" })).toBeInTheDocument();
-    expect(screen.getByText(/console access requires secure sign-in/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Sign in to AuthLab" })).toBeInTheDocument();
   });
 
-  it("filters and paginates the documented existing operations", () => {
+  it("filters and paginates all documented admin operations", () => {
     mockProbes();
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Documentation" }));
-    expect(screen.getByText("9 operations · Page 1 of 2")).toBeInTheDocument();
+    expect(screen.getByText("36 operations · Page 1 of 4")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Next page" }));
-    expect(screen.getByText("9 operations · Page 2 of 2")).toBeInTheDocument();
+    expect(screen.getByText("36 operations · Page 2 of 4")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Search API operations"), { target: { value: "simulate" } });
     expect(screen.getByText("1 operation · Page 1 of 1")).toBeInTheDocument();
+    expect(within(screen.getByRole("table")).getByText("POST")).toBeInTheDocument();
     expect(within(screen.getByRole("table")).getByText("/simulate")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Filter by duty"), { target: { value: "ACCESS" } });
     expect(screen.getByText("No operations match your search.")).toBeInTheDocument();
@@ -60,8 +63,48 @@ describe("console", () => {
     expect(await screen.findByText("Unavailable")).toBeInTheDocument();
     expect(screen.getByText("Not checked")).toBeInTheDocument();
     expect(screen.getByText(/readiness does not verify migrations/i)).toBeInTheDocument();
-    expect(screen.getByText(/protected persistent user error history is not available/i)).toBeInTheDocument();
+    expect(screen.getByText(/persistent error history is not available/i)).toBeInTheDocument();
     expect(screen.getByText(/no browser errors recorded/i)).toBeInTheDocument();
+  });
+
+  it("signs in with a scoped operator token and loads users without persisting the token", async () => {
+    const session = {
+      token: "a".repeat(43), sessionId: "11111111-1111-4111-8111-111111111111",
+      expiresAt: new Date(Date.now() + 900000).toISOString(),
+      user: { id: "22222222-2222-4222-8222-222222222222", email: "identity@example.invalid", duty: "IDENTITY" },
+      scope: { tenantId: "33333333-3333-4333-8333-333333333333",
+        applicationId: "44444444-4444-4444-8444-444444444444", platform: true },
+    };
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === "/api/admin/session") return { ok: true, json: async () => ({ data: session }) };
+      if (url.includes("/users")) return { ok: true, json: async () => ({ data: [
+        { id: "55555555-5555-4555-8555-555555555555", email: "sam@example.invalid", disabledAt: null,
+          userProfile: { displayName: "Sam Example" } },
+      ] }) };
+      return { ok: true, json: async () => ({ status: url.endsWith("/health") ? "ok" : "ready" }) };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Users" }));
+    fireEvent.change(screen.getByLabelText("Tenant ID"), { target: { value: session.scope.tenantId } });
+    fireEvent.change(screen.getByLabelText("Application ID"), { target: { value: session.scope.applicationId } });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: session.user.email } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "temporary-password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("sam@example.invalid")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith("/api/admin/session", expect.objectContaining({
+      method: "POST", credentials: "omit",
+    }));
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("/api/admin/tenants/"), expect.objectContaining({
+      headers: expect.objectContaining({ Authorization: `Bearer ${session.token}` }),
+    }));
+    expect(localStorage.length).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(fetchMock).toHaveBeenCalledWith("/api/admin/session", expect.objectContaining({
+      method: "DELETE", body: JSON.stringify({
+        tenantId: session.scope.tenantId, applicationId: session.scope.applicationId,
+      }),
+    }));
   });
 
   it("records and clears browser error categories without exposing error details", () => {
@@ -108,5 +151,15 @@ describe("public probe configuration", () => {
   it("does not treat an unexpected probe response as healthy", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ status: "wrong" }) })));
     await expect(checkProbe("health", "", new AbortController().signal)).resolves.toBe("unavailable");
+  });
+
+  it("keeps protected operator access same-origin", async () => {
+    vi.stubEnv("VITE_API_ORIGIN", "https://api.example.invalid");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(signIn({ tenantId: "tenant", applicationId: "application",
+      email: "operator@example.invalid", password: "not-a-real-password" }))
+      .rejects.toMatchObject({ code: "same_origin_required" });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

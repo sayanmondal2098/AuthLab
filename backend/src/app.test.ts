@@ -10,10 +10,20 @@ describe("GET /api/health", () => {
     expect(response.body).toEqual({ status: "ok" });
   });
 
-  it("does not expose an authentication endpoint", async () => {
-    const response = await request(app).post("/api/login");
+  it("rejects malformed operator sign-in requests without a database", async () => {
+    const response = await request(app).post("/api/admin/session").send({});
+    expect(response.status).toBe(400);
+    expect(response.body.error).toBe("invalid_request");
+  });
 
-    expect(response.status).toBe(404);
+  it("does not expose operator sign-in to cross-origin browser clients", async () => {
+    const response = await request(app).post("/api/admin/session")
+      .set("Origin", "https://console.example.invalid")
+      .send({ tenantId: "54a7089c-1025-4e17-806e-65b0b5636f20",
+        applicationId: "54a7089c-1025-4e17-806e-65b0b5636f20",
+        email: "operator@example.invalid", password: "not-a-real-password" });
+    expect(response.headers["access-control-allow-origin"]).toBeUndefined();
+    expect(response.status).toBe(503);
   });
 
   it("allows cross-origin access only to public probes", async () => {
@@ -21,7 +31,7 @@ describe("GET /api/health", () => {
       const response = await request(app).get(path).set("Origin", "https://console.example.invalid");
       expect(response.headers["access-control-allow-origin"]).toBe("*");
     }
-    const response = await request(app).post("/api/login").set("Origin", "https://console.example.invalid");
+    const response = await request(app).post("/api/admin/session").set("Origin", "https://console.example.invalid");
     expect(response.headers["access-control-allow-origin"]).toBeUndefined();
   });
 });

@@ -920,6 +920,72 @@ paths:
                 - action
                 - userId
               additionalProperties: false
+  /api/admin/session:
+    post:
+      operationId: operatorSignIn
+      tags:
+        - ADMINISTRATION
+      summary: Sign in to the administrative console
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - tenantId
+                - applicationId
+                - email
+                - password
+              properties:
+                tenantId:
+                  type: string
+                  format: uuid
+                applicationId:
+                  type: string
+                  format: uuid
+                email:
+                  type: string
+                  format: email
+                  maxLength: 320
+                password:
+                  type: string
+                  minLength: 1
+                  maxLength: 256
+                  writeOnly: true
+      responses:
+        "200":
+          $ref: "#/components/responses/Session"
+        default:
+          $ref: "#/components/responses/AdminError"
+    delete:
+      operationId: operatorSignOut
+      tags:
+        - ADMINISTRATION
+      security:
+        - session: []
+      summary: Revoke the current administrative session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - tenantId
+                - applicationId
+              properties:
+                tenantId:
+                  type: string
+                  format: uuid
+                applicationId:
+                  type: string
+                  format: uuid
+      responses:
+        "200":
+          $ref: "#/components/responses/SignedOut"
+        default:
+          $ref: "#/components/responses/AdminError"
 components:
   responses:
     InternalError:
@@ -1143,6 +1209,81 @@ components:
               requestId:
                 type: string
                 format: uuid
+    Session:
+      description: Operation succeeded
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - data
+            properties:
+              data:
+                type: object
+                required:
+                  - token
+                  - sessionId
+                  - expiresAt
+                  - user
+                  - scope
+                properties:
+                  token:
+                    type: string
+                  sessionId:
+                    type: string
+                    format: uuid
+                  expiresAt:
+                    type: string
+                    format: date-time
+                  user:
+                    type: object
+                    required:
+                      - id
+                      - email
+                      - duty
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      email:
+                        type: string
+                      duty:
+                        type: string
+                        enum:
+                          - IDENTITY
+                          - ACCESS
+                          - REVIEW
+                  scope:
+                    type: object
+                    required:
+                      - tenantId
+                      - applicationId
+                      - platform
+                    properties:
+                      tenantId:
+                        type: string
+                        format: uuid
+                      applicationId:
+                        type: string
+                        format: uuid
+                      platform:
+                        type: boolean
+    SignedOut:
+      description: Operation succeeded
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - data
+            properties:
+              data:
+                type: object
+                required:
+                  - signedOut
+                properties:
+                  signedOut:
+                    type: boolean
   securitySchemes:
     session:
       type: http
