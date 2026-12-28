@@ -91,7 +91,8 @@ cold starts before approving changes to resources.
    prepare its private operator mapping. Both use read-only Neon transactions.
 6. Provision the operator, application, public OAuth clients and exact HTTPS
    redirect records offline. Configure [OIDC](OIDC.md), with a separate
-   trusted operator issuer and public PKCE client. Register the console
+   trusted operator issuer. Use a Google web client with server-side client
+   authentication or a compatible public PKCE client. Register the console
    redirect above exactly, including the trailing slash. Bind issuer subjects
    to existing operator IDs. An email match grants no privileges.
 
@@ -132,7 +133,11 @@ GRANT SELECT (migration_name, checksum, finished_at, rolled_back_at)
 ON public._prisma_migrations TO authlab_history;
 ```
 
-The checker uses verified TLS and a read-only transaction. It rejects extra,
+The checker uses verified TLS and a read-only transaction. It verifies the
+login, rejects role memberships, elevated flags, database or public schema
+creation and excess access to tables and columns in the public schema.
+The isolated PostgreSQL suite tests a four-column grant and verifies that
+adding even one directory column blocks the release. The checker rejects extra,
 missing, unresolved or edited migrations. This checks migration history,
 not arbitrary manual schema drift. Validate live schema drift separately
 under approved maintenance access. Never store credentials in GitHub variables.

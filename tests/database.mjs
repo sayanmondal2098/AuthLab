@@ -1,8 +1,24 @@
-import { compareHistory } from "../infra/release.mjs";
+import { compareHistory, verifyHistoryReader } from "../infra/release.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { withScope } from "../backend/src/platform/scope.ts";
 import { hashPassword, issueOpaqueSecret } from "../backend/src/platform/secrets.ts";
+
+export async function testHistoryReader(db) {
+  const role = "reader_" + randomUUID().replaceAll("-", "");
+  await db.query("BEGIN");
+  try {
+    await db.query("CREATE ROLE " + role + " LOGIN NOINHERIT");
+    await db.query("GRANT SELECT (migration_name,checksum,finished_at,rolled_back_at) ON public._prisma_migrations TO " + role);
+    await db.query("SET LOCAL ROLE " + role);
+    await verifyHistoryReader(db, role);
+    await db.query("RESET ROLE");
+    await db.query('GRANT SELECT (email) ON public."User" TO ' + role);
+    await db.query("SET LOCAL ROLE " + role);
+    await assert.rejects(verifyHistoryReader(db, role), /unexpected privileges/);
+    console.log("PASS four-column migration reader and excess grants rejection");
+  } finally { await db.query("ROLLBACK"); }
+}
 
 export async function verify({ fixtures, owner, runtime }) {
   const [a, otherApp, otherTenant] = fixtures;

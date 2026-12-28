@@ -10,7 +10,7 @@ import { issueOperatorSession, setOperatorCredentials } from "./operator.ts";
 import { verifyOidc } from "../tests/oidc.mjs";
 import { verifyIam } from "../tests/iam.mjs";
 import { verifyRemoteSetup } from "../tests/remote-setup.mjs";
-import { verify } from "../tests/database.mjs";
+import { verify, testHistoryReader } from "../tests/database.mjs";
 import { z } from "zod";
 
 const command = process.argv[2];
@@ -78,6 +78,7 @@ try {
     if (testing) {
       await seed(owner);
       await verify({ fixtures, owner, runtime });
+      await testHistoryReader(operator);
       await verifyIam({ fixtures, owner, runtime });
       await verifyOidc({ fixtures, owner, runtime });
       await verifyRemoteSetup({ admin, target });

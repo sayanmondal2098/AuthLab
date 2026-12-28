@@ -35,6 +35,34 @@ export function compareHistory(rows) {
   }
 }
 
+// Verify effective permissions, including grants inherited through PUBLIC.
+export async function verifyHistoryReader(connection, expectedRole = "authlab_history") {
+  const { rows } = await connection.query(`
+    SELECT current_user = $1 AND rolcanlogin
+      AND NOT (rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole OR rolreplication)
+      AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member = r.oid)
+      AND NOT has_database_privilege(current_database(), 'CREATE')
+      AND NOT has_schema_privilege('public', 'CREATE')
+      AND NOT EXISTS (
+        SELECT FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace
+          AND c.relkind IN ('r','p','v','m','f') AND (
+            has_table_privilege(c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+            OR has_any_column_privilege(c.oid, 'INSERT,UPDATE,REFERENCES')
+            OR EXISTS (
+              SELECT FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+                AND has_column_privilege(c.oid, a.attnum, 'SELECT')
+                AND (c.relname <> '_prisma_migrations' OR a.attname NOT IN
+                  ('migration_name','checksum','finished_at','rolled_back_at'))
+            )
+          )
+      ) AS restricted
+    FROM pg_roles r WHERE rolname = current_user`, [expectedRole]);
+  check(rows[0]?.restricted, "History reader has unexpected privileges");
+  const history = await connection.query(
+    "SELECT migration_name, checksum, finished_at FROM public._prisma_migrations WHERE rolled_back_at IS NULL");
+  compareHistory(history.rows);
+}
+
 export async function validateNeon(env) {
   checkSettings(env);
   const { default: pg } = await import("pg");
@@ -49,9 +77,7 @@ export async function validateNeon(env) {
       connectionTimeoutMillis: 12000, query_timeout: 10000 });
     await connection.connect();
     await connection.query("BEGIN READ ONLY");
-    const { rows } = await connection.query(
-      "SELECT migration_name, checksum, finished_at FROM public._prisma_migrations WHERE rolled_back_at IS NULL");
-    compareHistory(rows);
+    await verifyHistoryReader(connection);
     await connection.query("ROLLBACK");
   } catch {
     throw new Error("Neon history check failed. Verify the target, reader grants and migration checksums.");

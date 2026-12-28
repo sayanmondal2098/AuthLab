@@ -2,8 +2,14 @@
 
 ## Console sign-in
 
-Apply all seven migrations first. Configure a public authorization code client
+Apply all seven migrations first. Configure an authorization code client
 with S256 PKCE at a trusted HTTPS issuer independent of the managed tenant.
+For Google, register a Web application in Google Auth Platform and use
+`https://accounts.google.com` as the issuer. The preparation command asks for
+the web client secret with hidden input. Keep the resulting `clientSecret`
+field inside the private Secret Manager payload, never in the frontend or
+GitHub variables. Other supported providers use public clients without
+a client secret.
 Register the exact console URL including any GitHub Pages path and trailing
 slash. For local development a loopback HTTP redirect is also supported.
 The server must be able to reach discovery, JWKS and the token endpoint.
@@ -20,7 +26,7 @@ Register `https://sayanmondal2098.github.io/AuthLab/` at the trusted issuer.
 Obtain the exact subject for the registered client from the provider through
 a trusted channel. A wrong subject can give another person operator access.
 Run `npm run oidc:prepare` in a private terminal. Enter the HTTPS issuer,
-public client ID and verified subject. Do not paste a token or password.
+client ID and verified subject. Do not paste a token or password.
 
 The command repeats the audit, resolves the existing operator UUID, checks
 discovery metadata and writes a new private, Git-ignored
