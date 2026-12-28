@@ -12,7 +12,7 @@ Keep hosting and development at zero spend. Use local or ephemeral test data and
 
 ## Ordered next steps
 
-- [ ] **Scope and design:** Define the first release, tenant and user lifecycle, trust boundaries and threat model. Record assumptions, risks and out-of-scope features.
+- [x] **Scope and design:** Define the first release, tenant and user lifecycle, trust boundaries and threat model. Record assumptions, risks and out-of-scope features in [PRODUCT_SCOPE.md](PRODUCT_SCOPE.md).
 - [x] **Database architecture:** Implement scoped PostgreSQL relations, versioned migrations and [transaction boundaries](DATABASE.md).
 - [x] **Database verification:** Test isolated migrations, missing context, tenant and application denial, rollback and retention.
 - [x] **Trust boundaries:** Derive scopes from verified identities and add service-level authorization tests before exposing domain routes.
