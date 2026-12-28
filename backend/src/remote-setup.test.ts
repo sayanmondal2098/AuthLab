@@ -1,17 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
-import { chooseSetupMode, confirmRemoteSetup, ensureSameDatabase, neonDirectUrl, neonUrlFromEnv, runtimeConnection } from "../../database/remote-setup.js";
+import { chooseSetupMode, confirmRemoteSetup, ensureSameDatabase, neonDirectUrl, neonUrlFromEnv, reconnectExistingSetup, runtimeConnection } from "../../database/remote-setup.js";
 
 describe("remote development setup", () => {
   it("offers empty-schema and preserve-existing-data setup choices", async () => {
     expect(await chooseSetupMode(async () => "1")).toBe("empty");
     expect(await chooseSetupMode(async () => "2")).toBe("preserve");
+    expect(await chooseSetupMode(async () => "3")).toBe("reconnect");
     expect(await chooseSetupMode(async () => "")).toBe("empty");
-    const ask = vi.fn().mockResolvedValueOnce("3").mockResolvedValueOnce("2");
+    const ask = vi.fn().mockResolvedValueOnce("4").mockResolvedValueOnce("3");
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
-      expect(await chooseSetupMode(ask)).toBe("preserve");
+      expect(await chooseSetupMode(ask)).toBe("reconnect");
       expect(ask).toHaveBeenCalledTimes(2);
-      expect(log).toHaveBeenCalledWith("Enter 1 or 2.");
+      expect(log).toHaveBeenCalledWith("Enter 1, 2, or 3.");
     } finally { log.mockRestore(); }
   });
 

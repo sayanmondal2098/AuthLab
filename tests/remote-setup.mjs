@@ -5,12 +5,13 @@ import request from "supertest";
 import { createApp } from "../backend/src/app.ts";
 import { readConfig } from "../backend/src/platform/config.ts";
 import { createDatabase } from "../backend/src/platform/database.ts";
-import { setup, verifyStartupCredentials } from "../database/remote-setup.ts";
+import { reconnectExistingSetup, setup, verifyStartupCredentials } from "../database/remote-setup.ts";
 
 export async function verifyRemoteSetup({ admin, target }) {
   const database = "authlab_setup_" + randomBytes(8).toString("hex");
   let created = false;
   let role;
+  let recoveredRole;
   let runtime;
   try {
     await admin.query("CREATE DATABASE " + database);
@@ -28,6 +29,25 @@ export async function verifyRemoteSetup({ admin, target }) {
     const config = await setup(url, email, password, "empty", createdRole => { role = createdRole; });
     assert.equal(new URL(config.databaseUrl).username, role);
     await assert.rejects(setup(url, email, password), /public schema is not empty/i);
+
+    let rejectedRole;
+    await assert.rejects(reconnectExistingSetup(url, {
+      tenantId: config.tenantId, applicationId: config.applicationId, email, password: "wrong",
+    }, createdRole => { rejectedRole = createdRole; }), /invalid administrator credentials/i);
+    assert.equal((await admin.query("SELECT 1 FROM pg_roles WHERE rolname = $1", [rejectedRole])).rowCount, 0);
+    const migrationReader = new pg.Client({ ...target, database });
+    try {
+      await migrationReader.connect();
+      const migrationCount = await migrationReader.query('SELECT count(*)::int AS count FROM "_prisma_migrations"');
+      const recovered = await reconnectExistingSetup(url, {
+        tenantId: config.tenantId, applicationId: config.applicationId, email, password,
+      }, createdRole => { recoveredRole = createdRole; });
+      assert.equal(new URL(recovered.databaseUrl).username, recoveredRole);
+      assert.equal(recovered.tenantId, config.tenantId);
+      assert.equal((await migrationReader.query('SELECT count(*)::int AS count FROM "_prisma_migrations"')).rows[0].count,
+        migrationCount.rows[0].count);
+      await verifyStartupCredentials(recovered, email, password);
+    } finally { await migrationReader.end(); }
 
     runtime = createDatabase(readConfig({ NODE_ENV: "test", DATABASE_URL: config.databaseUrl }));
     assert.ok(runtime);
@@ -91,16 +111,15 @@ export async function verifyRemoteSetup({ admin, target }) {
       conflictCreated = true;
       conflictOwner = new pg.Client({ ...target, database: conflictDatabase });
       await conflictOwner.connect();
-      await conflictOwner.query('CREATE TABLE "Tenant" (id integer PRIMARY KEY)');
-      await conflictOwner.query('INSERT INTO "Tenant" VALUES (1)');
       await conflictOwner.query('CREATE TABLE "SavedData" (id integer)');
+      await conflictOwner.query('INSERT INTO "SavedData" VALUES (1)');
       await conflictOwner.query('CREATE INDEX "Tenant_slug_key" ON "SavedData" (id)');
       const conflictUrl = new URL(url.href);
       conflictUrl.pathname = "/" + conflictDatabase;
       let conflictError;
       try { await setup(conflictUrl, email, password, "preserve"); } catch (error) { conflictError = error; }
-      assert.match(conflictError?.message ?? "", /Tenant_slug_key/);
-      assert.equal((await conflictOwner.query('SELECT id FROM "Tenant"')).rows[0].id, 1);
+      assert.match(conflictError?.message ?? "", /conflict with AuthLab/i);
+      assert.equal((await conflictOwner.query('SELECT id FROM "SavedData"')).rows[0].id, 1);
       assert.equal((await conflictOwner.query("SELECT to_regclass('public._prisma_migrations') AS migrations")).rows[0].migrations, null);
     } finally {
       await conflictOwner?.end();
@@ -111,5 +130,6 @@ export async function verifyRemoteSetup({ admin, target }) {
     await runtime?.close();
     if (created) await admin.query("DROP DATABASE " + database);
     if (role) await admin.query("DROP ROLE " + role);
+    if (recoveredRole) await admin.query("DROP ROLE " + recoveredRole);
   }
 }
