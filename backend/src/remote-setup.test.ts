@@ -1,7 +1,23 @@
-import { describe, expect, it } from "vitest";
-import { ensureSameDatabase, neonDirectUrl, neonUrlFromEnv, runtimeConnection } from "../../database/remote-setup.js";
+import { describe, expect, it, vi } from "vitest";
+import { confirmRemoteSetup, ensureSameDatabase, neonDirectUrl, neonUrlFromEnv, runtimeConnection } from "../../database/remote-setup.js";
 
 describe("remote development setup", () => {
+  it("only approves explicit yes and retries unrecognized confirmation input", async () => {
+    for (const answer of ["yes", "Y", "  Yes  "]) {
+      expect(await confirmRemoteSetup(async () => answer)).toBe(true);
+    }
+    for (const answer of ["no", "N", ""]) {
+      expect(await confirmRemoteSetup(async () => answer)).toBe(false);
+    }
+    const ask = vi.fn().mockResolvedValueOnce("IDENTIFY").mockResolvedValueOnce("no");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect(await confirmRemoteSetup(ask)).toBe(false);
+      expect(ask).toHaveBeenCalledTimes(2);
+      expect(log).toHaveBeenCalledWith("Please enter yes or no.");
+    } finally { log.mockRestore(); }
+  });
+
   it("accepts direct and pooled Neon URLs, using direct TLS and opportunistic channel binding", () => {
     const direct = "postgresql://owner:synthetic@ep-example.neon.tech/dev?sslmode=require";
     expect(neonDirectUrl(direct).hostname).toBe("ep-example.neon.tech");
