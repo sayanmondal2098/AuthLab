@@ -56,11 +56,12 @@ The first run asks you to choose an AuthLab administrator email and a new
 password of 15 to 256 characters. Do not enter your Neon database credentials.
 The password is hidden while typing; press Enter and repeat it to confirm.
 Keep the AuthLab credentials for subsequent starts and browser sign-in.
-The script asks for explicit approval, verifies that the public schema is
-empty, applies migrations and creates a uniquely named restricted runtime role.
-It verifies runtime role
-flags and an unscoped RLS query, creates a
-tenant and platform application, and sets an IDENTITY operator password.
+The script asks for explicit approval: answer `yes` only for an isolated
+development branch without sensitive data if you approve schema and role
+changes. Answer `no` or press Enter to cancel. It verifies that the public
+schema is empty, applies migrations and creates a uniquely named restricted
+runtime role. It verifies runtime role flags and an unscoped RLS query, creates
+a tenant and platform application, and sets an IDENTITY operator password.
 It prints the UUIDs needed to sign in and starts the frontend and backend.
 Only the runtime connection and non-secret sign-in identifiers are saved in
 `backend/.authlab-remote/config.json`. On Unix the directory and file are

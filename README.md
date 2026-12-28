@@ -66,9 +66,11 @@ administrator email address and a new password of 15 to 256 characters. These
 are for AuthLab, not your Neon database credentials. The password stays hidden
 as you type; press Enter and then enter it again to confirm. Keep these
 credentials for later starts and browser sign-in. The script asks for
-confirmation before modifying an empty development database: it applies
-migrations, creates a restricted
-runtime role and provisions an IDENTITY operator. It does not create a Neon
+confirmation before modifying an empty development database: answer `yes` only
+if it is an isolated development branch without sensitive data and you approve
+schema and role changes. Answer `no` or press Enter to cancel. It applies
+migrations, creates a restricted runtime role and provisions an IDENTITY
+operator. It does not create a Neon
 project or branch. It refuses to initialize a nonempty public schema.
 Every subsequent run prompts for an administrator email and hidden password,
 verifies them before starting, checks `.env` targets the same database, and uses
