@@ -270,8 +270,10 @@ async function main() {
     console.log("First-time setup modifies an EMPTY, isolated Neon development database.");
     console.log("It applies migrations, creates a restricted runtime role, and provisions one IDENTITY operator.");
     console.log("Rotate any previously exposed database password before continuing.");
-    const email = z.email().max(320).toLowerCase().parse(await ask("Admin email: "));
-    const password = await ask("New admin password (at least 15 characters, hidden): ", true);
+    console.log("Choose the email and password you want to use for the new local console administrator.");
+    console.log("The password is hidden while typing and is not stored by this script.");
+    const email = z.email().max(320).toLowerCase().parse(await ask("Enter a valid admin email: "));
+    const password = await ask("Choose a new admin password (15-256 characters, hidden): ", true);
     if (password.length < 15 || password.length > 256) throw new SetupError("Password must contain 15 to 256 characters.");
     if (password !== await ask("Confirm admin password (hidden): ", true)) throw new SetupError("Passwords do not match.");
     console.log(`Target host: ${ownerUrl.hostname}\nTarget database: ${decodeURIComponent(ownerUrl.pathname.slice(1))}`);

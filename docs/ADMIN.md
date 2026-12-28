@@ -52,9 +52,12 @@ The PostgreSQL driver cannot enforce `channel_binding=require`, so the scripts
 replace it with `prefer`; do not use them if channel binding must be mandatory.
 Only `sslmode` and `channel_binding` URL query options are supported.
 
-The first run prompts for an administrator email and password, asks for
-explicit approval, verifies that the public schema is empty, applies migrations
-and creates a uniquely named restricted runtime role. It verifies runtime role
+The first run prompts for an administrator email and password. Enter an email
+address you can use for sign-in, choose a password of 15–256 characters, and
+re-enter it at the confirmation prompt. The password is hidden while typing and
+is not saved by the script. Review the target host and database, then type
+`INITIALIZE` exactly to grant approval. The script then verifies that the public
+schema is empty, applies migrations and creates a uniquely named restricted runtime role. It verifies runtime role
 flags and an unscoped RLS query, creates a
 tenant and platform application, and sets an IDENTITY operator password.
 It prints the UUIDs needed to sign in and starts the frontend and backend.

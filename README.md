@@ -62,7 +62,20 @@ If an older launcher stops during its dependency check, run `npm ci` from
 the repository root, followed by `node --import tsx database/remote-setup.ts`.
 
 The first run reads the URL from `.env` and prompts for a new operator email
-and password, hiding the password. It asks for confirmation before modifying an
+and password, hiding the password. Enter a valid email address that you can
+use to sign in, then choose a password containing 15–256 characters. Re-enter
+the password when prompted. After the script shows the target host and database,
+type `INITIALIZE` exactly to confirm the remote changes.
+
+At the end of setup, the terminal prints the tenant UUID and platform
+application UUID. Open <http://127.0.0.1:5173/>, select **Users**, and enter:
+
+1. Tenant UUID: the tenant UUID printed by the script.
+2. Platform application UUID: the platform application UUID printed by the script.
+3. Email: the admin email entered in the terminal.
+4. Password: the admin password entered in the terminal.
+
+The script asks for confirmation before modifying an
 empty development database: it applies migrations, creates a restricted
 runtime role and provisions an IDENTITY operator. It does not create a Neon
 project or branch. It refuses to initialize a nonempty public schema.
