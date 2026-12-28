@@ -19,7 +19,7 @@ function loginKey(window: number, applicationId: string, email: string) {
   return createHash("sha256").update(`${window}:${applicationId}:${email}`).digest("base64url");
 }
 
-async function signIn(store: Store, input: z.infer<typeof credentials>) {
+export async function signIn(store: Store, input: z.infer<typeof credentials>) {
   if (pending >= 2) throw new Failure(429, "busy");
   pending++;
   try {
@@ -100,6 +100,26 @@ async function signIn(store: Store, input: z.infer<typeof credentials>) {
   }
 }
 
+export async function signOut(store: Store, scope: z.infer<typeof scopeInput>, digest: ReturnType<typeof bearer>) {
+  return store.scoped(scope, async tx => {
+    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${scope.tenantId}, 0))`;
+    const session = await tx.session.findFirst({
+      where: { ...scope, tokenDigest: digest, revokedAt: null, expiresAt: { gt: new Date() } },
+      include: { membership: { include: { user: true } } },
+    });
+    if (!session || session.membership.suspendedAt || session.membership.user.disabledAt ||
+        session.userVersion !== session.membership.user.sessionVersion) {
+      throw new Failure(401, "invalid_session");
+    }
+    await tx.session.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
+    await tx.auditLog.create({ data: {
+      ...scope, actorId: session.membershipId,
+      action: "operatorSignOut", targetId: session.id, outcome: "success",
+    } });
+    return { signedOut: true };
+  });
+}
+
 export function operatorSessionRouter(store?: Store) {
   const router = Router();
   const parse = json({ limit: "4kb", inflate: false });
@@ -113,25 +133,9 @@ export function operatorSessionRouter(store?: Store) {
   router.delete("/api/admin/session", parse, async (req, res, next) => {
     try {
       if (!store) throw new Failure(503, "unavailable");
-      const { tenantId, applicationId } = scopeInput.parse(req.body);
+      const scope = scopeInput.parse(req.body);
       const digest = bearer(req.get("authorization"));
-      const result = await store.scoped({ tenantId, applicationId }, async tx => {
-        await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${tenantId}, 0))`;
-        const session = await tx.session.findFirst({
-          where: { tenantId, applicationId, tokenDigest: digest, revokedAt: null, expiresAt: { gt: new Date() } },
-          include: { membership: { include: { user: true } } },
-        });
-        if (!session || session.membership.suspendedAt || session.membership.user.disabledAt ||
-            session.userVersion !== session.membership.user.sessionVersion) {
-          throw new Failure(401, "invalid_session");
-        }
-        await tx.session.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
-        await tx.auditLog.create({ data: {
-          tenantId, applicationId, actorId: session.membershipId,
-          action: "operatorSignOut", targetId: session.id, outcome: "success",
-        } });
-        return { signedOut: true };
-      });
+      const result = await signOut(store, scope, digest);
       res.json({ data: result });
     } catch (error) { next(error); }
   });

@@ -10,6 +10,10 @@ import pg from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { z } from "zod";
 import { PrismaClient } from "../backend/src/generated/client.js";
+import { signIn, signOut } from "../backend/src/iam/operator-session.js";
+import { bearer, Failure } from "../backend/src/iam/security.js";
+import { readConfig as readDatabaseConfig } from "../backend/src/platform/config.js";
+import { createDatabase } from "../backend/src/platform/database.js";
 import { issueOperatorSession, setOperatorCredentials } from "./operator.js";
 
 const directory = "backend/.authlab-remote";
@@ -226,6 +230,20 @@ async function start(databaseUrl: string) {
   if (result !== 0) throw new SetupError("The development server exited unsuccessfully.");
 }
 
+export async function verifyStartupCredentials(config: z.infer<typeof configSchema>, email: string, password: string) {
+  const store = createDatabase(readDatabaseConfig({ DATABASE_URL: config.databaseUrl }));
+  if (!store) throw new SetupError("The saved database connection is missing.");
+  try {
+    const scope = { tenantId: config.tenantId, applicationId: config.applicationId };
+    const session = await signIn(store, { ...scope, email, password });
+    await signOut(store, scope, bearer(`Bearer ${session.token}`));
+  } catch (error) {
+    if (error instanceof Failure && error.status === 401) throw new SetupError("Invalid administrator credentials.");
+    if (error instanceof Failure && error.status === 429) throw new SetupError("Too many sign-in attempts. Try again later.");
+    throw error;
+  } finally { await store.close(); }
+}
+
 async function main() {
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new SetupError("Run this script in an interactive terminal.");
   await ensureNoConflictingEnvironment();
@@ -242,15 +260,6 @@ async function main() {
   console.log("Using verified TLS and opportunistic channel binding; channel binding is not mandatory.");
   await privateDirectory();
   const existing = await readConfig();
-  if (existing) {
-    const runtimeUrl = neonDirectUrl(existing.databaseUrl);
-    ensureSameDatabase(ownerUrl, runtimeUrl);
-    console.log(`Using the saved remote database for ${existing.email}.`);
-    console.log(`Tenant: ${existing.tenantId}\nPlatform application: ${existing.applicationId}`);
-    console.log("Open http://127.0.0.1:5173/ and sign in. Press Ctrl+C to stop.");
-    return start(runtimeUrl.href);
-  }
-
   let showInput = true;
   const output = new Writable({ write(chunk, _encoding, callback) {
     if (showInput) process.stdout.write(chunk);
@@ -267,6 +276,19 @@ async function main() {
     finally { showInput = true; if (secret) process.stdout.write("\n"); }
   };
   try {
+    if (existing) {
+      const runtimeUrl = neonDirectUrl(existing.databaseUrl);
+      ensureSameDatabase(ownerUrl, runtimeUrl);
+      console.log("Verify an administrator for the saved remote database.");
+      const email = z.email().max(320).toLowerCase().parse(await ask("Admin email: "));
+      const password = await ask("Admin password (hidden): ", true);
+      if (password.length < 1 || password.length > 256) throw new SetupError("Invalid administrator credentials.");
+      await verifyStartupCredentials({ ...existing, databaseUrl: runtimeUrl.href }, email, password);
+      console.log(`Tenant: ${existing.tenantId}\nPlatform application: ${existing.applicationId}`);
+      console.log("Open http://127.0.0.1:5173/ and sign in. Press Ctrl+C to stop.");
+      input.close();
+      return await start(runtimeUrl.href);
+    }
     console.log("First-time setup modifies an EMPTY, isolated Neon development database.");
     console.log("It applies migrations, creates a restricted runtime role, and provisions one IDENTITY operator.");
     console.log("Rotate any previously exposed database password before continuing.");

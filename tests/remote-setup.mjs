@@ -4,7 +4,7 @@ import request from "supertest";
 import { createApp } from "../backend/src/app.ts";
 import { readConfig } from "../backend/src/platform/config.ts";
 import { createDatabase } from "../backend/src/platform/database.ts";
-import { setup } from "../database/remote-setup.ts";
+import { setup, verifyStartupCredentials } from "../database/remote-setup.ts";
 
 export async function verifyRemoteSetup({ admin, target }) {
   const database = "authlab_setup_" + randomBytes(8).toString("hex");
@@ -30,6 +30,17 @@ export async function verifyRemoteSetup({ admin, target }) {
 
     runtime = createDatabase(readConfig({ NODE_ENV: "test", DATABASE_URL: config.databaseUrl }));
     assert.ok(runtime);
+    await assert.rejects(verifyStartupCredentials(config, email, "wrong"), /invalid administrator credentials/i);
+    await assert.rejects(verifyStartupCredentials(config, `wrong-${email}`, password), /invalid administrator credentials/i);
+    await assert.rejects(verifyStartupCredentials({ ...config, applicationId: randomUUID() }, email, password),
+      /invalid administrator credentials/i);
+    await verifyStartupCredentials(config, email, password);
+    await verifyStartupCredentials(config, email, password);
+    const activeSessions = await runtime.scoped(
+      { tenantId: config.tenantId, applicationId: config.applicationId },
+      tx => tx.session.count({ where: { revokedAt: null, expiresAt: { gt: new Date() } } }),
+    );
+    assert.equal(activeSessions, 0);
     const app = createApp(runtime);
     await request(app).post("/api/admin/session").send({
       tenantId: config.tenantId, applicationId: config.applicationId, email, password: "wrong",
