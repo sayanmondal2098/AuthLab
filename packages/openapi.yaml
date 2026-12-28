@@ -282,6 +282,23 @@ paths:
           $ref: "#/components/responses/Record"
         default:
           $ref: "#/components/responses/AdminError"
+  /api/admin/tenants/{tenantId}/applications/{applicationId}/group-candidates:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+      - $ref: "#/components/parameters/applicationId"
+    get:
+      operationId: listGroupCandidates
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: list group candidates
+      description: Requires iam.access in the tenant platform.
+      responses:
+        "200":
+          $ref: "#/components/responses/Candidates"
+        default:
+          $ref: "#/components/responses/AdminError"
   /api/admin/tenants/{tenantId}/applications/{applicationId}/groups:
     parameters:
       - $ref: "#/components/parameters/tenantId"
@@ -559,6 +576,24 @@ paths:
                 - resource
                 - action
               additionalProperties: false
+  /api/admin/tenants/{tenantId}/applications/{applicationId}/permissions/{permissionId}:
+    parameters:
+      - $ref: "#/components/parameters/tenantId"
+      - $ref: "#/components/parameters/applicationId"
+      - $ref: "#/components/parameters/permissionId"
+    delete:
+      operationId: deletePermission
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: delete permission
+      description: Requires iam.access in this scope.
+      responses:
+        "200":
+          $ref: "#/components/responses/Record"
+        default:
+          $ref: "#/components/responses/AdminError"
   /api/admin/tenants/{tenantId}/applications/{applicationId}/roles/{roleId}/permissions/{permissionId}:
     parameters:
       - $ref: "#/components/parameters/tenantId"
@@ -834,6 +869,32 @@ paths:
       - $ref: "#/components/parameters/tenantId"
       - $ref: "#/components/parameters/applicationId"
       - $ref: "#/components/parameters/policyId"
+    patch:
+      operationId: setPolicyStatus
+      tags:
+        - ACCESS
+      security:
+        - session: []
+      summary: set policy status
+      description: Requires iam.access in this scope.
+      responses:
+        "200":
+          $ref: "#/components/responses/Record"
+        default:
+          $ref: "#/components/responses/AdminError"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled:
+                  type: boolean
+              required:
+                - enabled
+              additionalProperties: false
+              minProperties: 1
     delete:
       operationId: deletePolicy
       tags:
@@ -1374,6 +1435,31 @@ components:
                 properties:
                   signedOut:
                     type: boolean
+    Candidates:
+      description: Operation succeeded
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - data
+            properties:
+              data:
+                type: array
+                items:
+                  type: object
+                  required:
+                    - id
+                    - label
+                    - active
+                  properties:
+                    id:
+                      type: string
+                      format: uuid
+                    label:
+                      type: string
+                    active:
+                      type: boolean
   securitySchemes:
     session:
       type: http

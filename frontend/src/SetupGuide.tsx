@@ -12,6 +12,7 @@ export function SetupGuide() {
       <section className="panel setup-option">
         <span className="setup-step">01</span><h2>Initialize an empty database</h2>
         <p>Choose the empty-schema option when the target database has no existing tables or AuthLab installation. The launcher applies migrations and provisions a restricted runtime role and one IDENTITY operator.</p>
+        <p>To manage groups, roles, permissions and policies, run <code>npm run db:operator:add</code> and create a separate ACCESS operator. Choose REVIEW for permission simulation.</p>
         <ul><li>Choose a new AuthLab email and password (not your Neon password).</li>
           <li>Password policy: 15–256 characters; no uppercase, number, or symbol requirement. Typing is hidden.</li>
           <li>Save the AuthLab email, password, tenant ID, and platform application ID for browser sign-in.</li></ul>

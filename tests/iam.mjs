@@ -5,7 +5,7 @@ import { createApp } from "../backend/src/app.ts";
 import { requirePermission } from "../backend/src/iam/security.ts";
 import { withScope } from "../backend/src/platform/scope.ts";
 import { issueOpaqueSecret } from "../backend/src/platform/secrets.ts";
-import { issueOperatorSession, setOperatorCredentials } from "../database/operator.ts";
+import { addPlatformOperator, issueOperatorSession, setOperatorCredentials } from "../database/operator.ts";
 import { verify as verifyPassword } from "argon2";
 
 export async function verifyIam({ fixtures, owner, runtime }) {
@@ -133,10 +133,48 @@ export async function verifyIam({ fixtures, owner, runtime }) {
   assert.equal((await users("get", path)).disabledAt, null);
   console.log("PASS account lifecycle, credential rotation, profiles and horizontal session denial");
 
+  await users("get", "/group-candidates", null, 403);
+  await roles("get", "/group-candidates", null, 403);
+  const candidates = await team("get", "/group-candidates");
+  assert.ok(candidates.some(item => item.id === user.id && item.active));
+  assert.ok(candidates.every(item => ![foreign.userId, identity.userId, groups.userId].includes(item.id)
+    && Object.keys(item).sort().join() === "active,id,label"));
+  const op = { ...platform, duty: "ACCESS", email: randomUUID() + "@example.invalid", password: randomUUID() };
+  await assert.rejects(addPlatformOperator(owner, { ...op, ...a.scope }));
+  await assert.rejects(addPlatformOperator(owner, { ...op, tenantId: foreign.scope.tenantId }));
+  await assert.rejects(addPlatformOperator(owner, { ...op, email: "updated@example.invalid" }), { code: "P2002" });
+  for (const duty of ["ACCESS", "REVIEW"]) {
+    const input = { ...op, duty, email: duty.toLowerCase() + op.email };
+    const operatorId = await addPlatformOperator(owner, input);
+    const login = await request(app).post("/api/admin/session").send({ ...platform, email: input.email, password: op.password }).expect(200);
+    const session = login.body.data;
+    assert.equal(session.user.id, operatorId);
+    assert.equal(session.user.duty, duty);
+    const operatorApi = api(platform, session);
+    await operatorApi("get", "/groups", null, duty === "ACCESS" ? 200 : 403);
+    await operatorApi("get", path + "/effective-permissions", null, duty === "REVIEW" ? 200 : 403);
+    await operatorApi("get", "/users", null, 403);
+  }
   const group = await team("post", "/groups", { name: "Finance" });
   const groupPath = "/groups/" + group.id;
   await team("patch", groupPath, { name: "Payments" });
+  await team("put", groupPath + "/members/" + groups.userId, null, 403);
+  await team("put", groupPath + "/members/" + foreign.userId, null, 404);
   await team("put", groupPath + "/members/" + user.id);
+  await team("put", groupPath + "/members/" + user.id, null, 409);
+  await team("delete", groupPath, null, 409);
+  const local = await team("post", "/roles", { name: "platform-reader" });
+  await team("put", groupPath + "/roles/" + local.id);
+  await roles("put", groupPath + "/roles/" + local.id, null, 404);
+  const listed = (await team("get", "/groups")).find(row => row.id === group.id);
+  assert.equal(listed.groupMemberships[0].membership.userId, user.id);
+  assert.equal(listed.groupRoles[0].role.name, local.name);
+  await team("delete", groupPath + "/roles/" + local.id);
+  await team("delete", "/roles/" + local.id);
+  const unused = await roles("post", "/permissions", { resource: "report", action: "export" });
+  await team("delete", "/permissions/" + unused.id, null, 404);
+  await roles("delete", "/permissions/" + unused.id);
+  console.log("PASS group directory, scoped membership and role management, unused permission removal");
   const reader = await roles("post", "/roles", { name: "invoice-reader", conflictSet: "payments" });
   const manager = await roles("post", "/roles", { name: "manager", rank: 2 });
   const other = await roles("post", "/roles", { name: "auditor", conflictSet: "payments" });
@@ -145,6 +183,7 @@ export async function verifyIam({ fixtures, owner, runtime }) {
   const rolePath = "/roles/" + manager.id;
   await roles("patch", rolePath, { name: "lead" });
   await roles("put", "/roles/" + reader.id + "/permissions/" + perm.id);
+  await roles("delete", "/permissions/" + perm.id, null, 409);
   await roles("put", rolePath + "/children/" + reader.id);
   await roles("put", "/roles/" + reader.id + "/children/" + manager.id, null, 409);
   const simulate = async (attributes = {}) => (await check("post", "/simulate", {
@@ -194,7 +233,12 @@ export async function verifyIam({ fixtures, owner, runtime }) {
   assert.equal(await simulate({ ownerId: user.id }), false);
   await owner.tenantMembership.update({ where: { id: member.id }, data: { suspendedAt: null } });
   await assert.rejects(enforce(a.userId), { status: 403 });
-  await roles("post", "/policies", { ...policy, effect: "DENY", name: "blocked", conditions: { groupId: group.id } });
+  const deny = await roles("post", "/policies", { ...policy, effect: "DENY", name: "blocked", conditions: { groupId: group.id } });
+  await check("patch", "/policies/" + deny.id, { enabled: false }, 403);
+  await team("patch", "/policies/" + deny.id, { enabled: false }, 404);
+  await roles("patch", "/policies/" + deny.id, { enabled: false });
+  assert.equal(await simulate({ ownerId: user.id }), true);
+  await roles("patch", "/policies/" + deny.id, { enabled: true });
   assert.equal(await simulate({ ownerId: user.id }), false);
   await assert.rejects(enforce(user.id), { status: 403 });
   await team("delete", groupPath + "/members/" + user.id);
@@ -206,6 +250,7 @@ export async function verifyIam({ fixtures, owner, runtime }) {
   await team("delete", groupPath);
   assert.ok(await owner.auditLog.count({ where: { ...platform, action: "resetPassword" } }) === 2);
   const adminPermission = await owner.permission.findFirstOrThrow({ where: { ...a.scope, code: "iam.access" } });
+  await roles("delete", "/permissions/" + adminPermission.id, null, 403);
   await owner.authorizationPolicy.create({ data: {
     ...a.scope, name: "freeze", effect: "DENY", permissionId: adminPermission.id,
     enabled: true, conditions: { subjectId: access.userId },

@@ -32,7 +32,7 @@ The launcher fills in the tenant and platform IDs. Open the temporary
 
 Sign out before switching duties. Operator accounts never appear in Users.
 The demo uses synthetic data and disposable PostgreSQL on loopback port 55440,
-with the API on 13001. Stop it with Ctrl+C. Keep the temporary file private.
+with the API on 13001. Stop it with Ctrl+C. To keep an existing demo open while testing a fresh one, use `npm run dev:demo -- --alternate` on ports 15175, 13002 and 55442. Keep the temporary file private.
 Run `npm run test:local` for migrations, database, IAM, OIDC and HTTP tests
 without Docker. This uses a separate temporary cluster on port 55441.
 
@@ -47,7 +47,7 @@ saved database. Do not point it at production.
 
 Sign in with your provisioned AuthLab operator email and password. The setup
 script creates one IDENTITY operator. Create a user if the directory is empty.
-Other duties require separately provisioned operators and grants. See
+Run `npm run db:operator:add` on an approved saved development target to create an ACCESS or REVIEW operator. Sign out and sign back in with that account. See
 [administration](docs/ADMIN.md) and [optional console OIDC](docs/OIDC.md).
 
 ## Run the full stack
@@ -191,7 +191,7 @@ Never put credentials in Git, browser variables or logs.
 
 The [operator guide](docs/ADMIN.md) covers console sign-in, local operator
 provisioning, the three administrative duties and examples. The
-[OpenAPI contract](packages/openapi.yaml) includes 36 protected operations.
+[OpenAPI contract](packages/openapi.yaml) includes 39 protected operations.
 Run `npm run openapi` to refresh it.
 The database integration suite exercises tenant and application isolation,
 session ownership, role escalation and policy denial using real HTTP requests.

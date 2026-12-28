@@ -13,6 +13,11 @@ it("requires a session for every documented administrative operation", async () 
     const path = (base + route.path).replace(/:(\w+)/g, "{$1}");
     const spec = contract.paths[path][route.method];
     expect(spec.operationId).toBe(route.operation);
+    expect(spec.tags).toContain(route.duty);
+    if (route.operation === "listGroupCandidates") {
+      expect(route.platform).toBe(true);
+      expect(spec.responses[200].$ref).toBe("#/components/responses/Candidates");
+    }
     expect(spec.security).toEqual([{ session: [] }]);
     expect(!!spec.requestBody).toBe(route.schema !== empty);
     const actual = path.replace(/\{\w+\}/g, "54a7089c-1025-4e17-806e-65b0b5636f20");

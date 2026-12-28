@@ -28,6 +28,7 @@ const sections: Section[] = [
   { id: "groups", label: "Groups", group: "DIRECTORY", icon: Users, description: "Organize identities and access together.", availability: "" },
   { id: "roles", label: "Roles", group: "ACCESS CONTROL", icon: ShieldCheck, description: "Define reusable sets of permissions.", availability: "" },
   { id: "permissions", label: "Permissions", group: "ACCESS CONTROL", icon: KeyRound, description: "Define the actions applications can authorize.", availability: "" },
+  { id: "review", label: "Permission review", group: "ACCESS CONTROL", icon: ShieldCheck, description: "Inspect effective permissions and simulate an access decision.", availability: "" },
   { id: "policies", label: "Policies", group: "ACCESS CONTROL", icon: GitBranch, description: "Refine access with authorization policies.", availability: "" },
   { id: "applications", label: "Applications", group: "AUTHENTICATION", icon: AppWindow, description: "Register applications that use AuthLab.", availability: "Application registration is not yet available through the console or administrative API." },
   { id: "oauth", label: "OAuth & OIDC", group: "AUTHENTICATION", icon: ArrowDownUp, description: "Configure standards-based identity flows.", availability: "Issuer discovery, JWKS and authorization code flows are available for configured tenants. Client registration is managed offline." },
@@ -43,7 +44,7 @@ const sections: Section[] = [
   { id: "docs", label: "Documentation", group: "DEVELOPER", icon: BookOpen, description: "Explore the administrative API.", availability: "" },
 ];
 
-const managementPages = new Set(["users", "groups", "roles", "permissions", "policies", "sessions"]);
+const managementPages = new Set(["users", "groups", "roles", "permissions", "policies", "sessions", "review"]);
 
 function probeLabel(state: ProbeState, success: string) {
   return state === "checking" ? "Checking" : state === "available" ? success : "Unavailable";
@@ -89,7 +90,7 @@ function App() {
     void completeOidc().then(result => {
       if (!result) return;
       setSession(result);
-      setActive(result.user.duty === "IDENTITY" ? "users" : result.user.duty === "ACCESS" ? "roles" : "playground");
+      setActive(result.user.duty === "IDENTITY" ? "users" : result.user.duty === "ACCESS" ? "roles" : "review");
     }).catch(() => setAuthNotice("OIDC sign-in failed. Check the operator mapping or start sign-in again."));
   }, []);
 
@@ -302,7 +303,7 @@ function SignIn({ onSignIn }: { onSignIn: (values: {
     <div className="panel-head"><div><p className="mini-label">SCOPED OPERATOR ACCESS</p>
       <h2>Sign in to AuthLab</h2></div><div className="panel-icon"><LockKeyhole size={18} /></div></div>
     <p className="panel-intro">Use a provisioned operator account. Access is limited to the selected tenant and application; your short-lived session stays in this page's memory.</p>
-    <p className="panel-intro">Users and sessions require IDENTITY. Groups, roles, permissions and policies require ACCESS. Use the platform application ID for users and groups.</p>
+    <p className="panel-intro">Users and sessions require IDENTITY. Groups, roles, permissions and policies require ACCESS. Use the platform application ID for users and groups. Permission review requires REVIEW.</p>
     {import.meta.env.VITE_DEMO_TENANT && <p className="docs-note">Isolated demo. Open the temporary operator file named in the terminal. Sign out to change duties.</p>}
     {oidc && <button className="button secondary" disabled={busy} onClick={() => {
       setBusy(true);

@@ -26,7 +26,7 @@ export function access(routes: Routes) {
   const review = registrar(routes, "REVIEW");
   manage("get", "/roles", "listRoles", empty, async ({ tx }) => tx.role.findMany({
     where: { system: false }, include: { rolePermissions: true, parentEdges: true, userRoles: true, groupRoles: true,
-      temporaryRoleAssignments: true },
+      temporaryRoleAssignments: { include: { membership: { select: { userId: true } } } } },
   }));
   manage("post", "/roles", "createRole", roleInput, async ({ tx, scope }, body) =>
     tx.role.create({ data: { ...scope, ...body } }));
@@ -49,6 +49,11 @@ export function access(routes: Routes) {
   manage("post", "/permissions", "createPermission", z.strictObject(action), async ({ tx, scope }, body) => {
     forbid(body.resource === "iam");
     return tx.permission.create({ data: { ...scope, code: body.resource + "." + body.action } });
+  });
+
+  manage("delete", "/permissions/:permissionId", "deletePermission", empty, async ({ tx, params }) => {
+    await permission(tx, params.permissionId);
+    return tx.permission.delete({ where: { id: params.permissionId } });
   });
 
   for (const adding of [true, false]) {
@@ -121,6 +126,12 @@ export function access(routes: Routes) {
     if (body.conditions.subjectId) await target(tx, body.conditions.subjectId);
     return tx.authorizationPolicy.create({ data: { ...scope, ...body, enabled: true } });
   });
+  manage("patch", "/policies/:policyId", "setPolicyStatus", z.strictObject({ enabled: z.boolean() }),
+    async ({ tx, params }, body) => {
+      const policy = await tx.authorizationPolicy.findUniqueOrThrow({ where: { id: params.policyId } });
+      await permission(tx, policy.permissionId);
+      return tx.authorizationPolicy.update({ where: { id: policy.id }, data: body });
+    });
   manage("delete", "/policies/:policyId", "deletePolicy", empty, async ({ tx, params }) => {
     const policy = await tx.authorizationPolicy.findUniqueOrThrow({ where: { id: params.policyId } });
     await permission(tx, policy.permissionId);

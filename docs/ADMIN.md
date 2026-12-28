@@ -1,10 +1,40 @@
 # Identity management and authorization
 
-AuthLab exposes a JSON administrative API. All 36 operations require a bearer
+AuthLab exposes a JSON administrative API. All 39 operations require a bearer
 session, a live membership, a matching operator duty and a direct system role
 grant in the selected application. The [OpenAPI contract](../packages/openapi.yaml)
 lists methods, request bodies and responses. Run `npm run openapi` after changing
 route metadata or validation. The two public probes remain anonymous.
+
+## Manage groups and access
+
+For an isolated demo, run `npm run dev:demo` and use the ACCESS credentials
+in the temporary file. For an existing saved Neon development setup, run
+`npm run db:operator:add` in an interactive terminal. This writes to the
+saved database. Use only an approved target and a dedicated provisioning
+login via `AUTHLAB_OPERATOR_URL` or the hidden prompt. The command checks
+the same host, database and existing platform, requires a new operator email
+and password and creates the account, grant and audit entry atomically.
+It never upgrades an ordinary account. Sign in through `npm run dev:saved`
+with the new operator email. Existing IDENTITY accounts retain their duties.
+
+1. Sign in as platform ACCESS. Open **Groups**, create a group and select
+   **Use record**. Add or remove ordinary members by display name or ID.
+   The platform-only `GET /group-candidates` returns IDs, display labels
+   and active status. Unavailable users can be removed but cannot be added.
+2. Create a permission in **Permissions**, then a custom role in **Roles**.
+   Link the permission to that role. In **Groups**, assign the role to the
+   group. For a different application, sign in with that application's
+   ACCESS grant and use **Roles** with the tenant group ID. Role grants
+   are scoped to the selected application.
+3. Use **Roles** for direct grants, inheritance and temporary grants.
+   Temporary times use the browser's time zone and are submitted as UTC.
+   Use **Policies** to enable or disable a policy. Only unused custom
+   permissions can be deleted. Remove memberships and role links before
+   deleting a group.
+4. Sign in as REVIEW and open **Permission review**. Supply the ordinary
+   user ID to calculate effective permissions or simulate a decision with
+   resource, action and optional attributes.
 
 ## Scope and duties
 

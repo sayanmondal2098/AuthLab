@@ -24,6 +24,7 @@ const output = {
   Records: array({ type: "object", additionalProperties: true }),
   User: object({ id: uuid, email: string, disabledAt: { type: ["string","null"], format: "date-time" },
     userProfile: { type: ["object", "null"] } }),
+  Candidates: array(object({ id: uuid, label: string, active: boolean })),
   Sessions: array(object({ id: uuid, createdAt: date, expiresAt: date })),
   Permissions: object({ permissions: array(string), conflict: boolean }),
   Decision: object({ allowed: boolean, conflict: boolean }),
@@ -55,7 +56,7 @@ for (const r of operations) {
     return "{" + name + "}";
   });
   const key = ({
-    listUsers: "Users", createUser: "User", getUser: "User", updateUser: "User",
+    listGroupCandidates: "Candidates", listUsers: "Users", createUser: "User", getUser: "User", updateUser: "User",
     listSessions: "Sessions", resetPassword: "Reset", revokeAppSessions: "Count",
     effectivePermissions: "Permissions", simulate: "Decision",
   })[r.operation] ?? (r.operation.startsWith("list") ? "Records" : "Record");

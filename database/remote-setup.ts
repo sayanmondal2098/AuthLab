@@ -15,7 +15,7 @@ import { signIn, signOut } from "../backend/src/iam/operator-session.js";
 import { bearer, Failure } from "../backend/src/iam/security.js";
 import { readConfig as readDatabaseConfig } from "../backend/src/platform/config.js";
 import { createDatabase } from "../backend/src/platform/database.js";
-import { issueOperatorSession, setOperatorCredentials } from "./operator.js";
+import { addPlatformOperator, issueOperatorSession, setOperatorCredentials } from "./operator.js";
 
 const directory = "backend/.authlab-remote";
 const file = `${directory}/config.json`;
@@ -464,6 +464,28 @@ function terminalQuestions() {
   return { input, ask };
 }
 
+async function addSavedOperator() {
+  const saved = await readConfig();
+  if (!saved) throw new SetupError("No saved platform. Run setup first.");
+  const { tenantId, applicationId } = saved;
+  const { input, ask } = terminalQuestions();
+  try {
+    const url = neonDirectUrl(process.env.AUTHLAB_OPERATOR_URL ?? await ask("Dedicated operator URL (hidden)", true));
+    ensureSameDatabase(url, neonDirectUrl(saved.databaseUrl));
+    if (url.username === new URL(saved.databaseUrl).username) throw new SetupError("Use a separate provisioning login.");
+    console.log("Existing platform", applicationId, "in tenant", tenantId, "on", url.hostname);
+    const duty = z.enum(["ACCESS", "REVIEW"]).parse((await ask("Duty (ACCESS or REVIEW)")).toUpperCase());
+    const email = z.email().parse(await ask("New operator email"));
+    const password = await ask("New password (15 to 256 characters, hidden)", true);
+    if (password !== await ask("Repeat password (hidden)", true)) throw new SetupError("Passwords differ.");
+    const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url.href, enableChannelBinding: true }) });
+    try {
+      const id = await addPlatformOperator(db, { tenantId, applicationId, email, password, duty });
+      console.log("Created", duty, "operator", id, "on the saved platform. Sign in with the new email.");
+    } finally { await db.$disconnect(); }
+  } finally { input.close(); }
+}
+
 async function prepareConsole() {
   await privateDirectory();
   const saved = await readConfig();
@@ -502,6 +524,7 @@ async function main() {
     return;
   }
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new SetupError("Run this script in an interactive terminal.");
+  if (process.argv.includes("--add-operator")) return addSavedOperator();
   if (process.argv.includes("--prepare-console")) return prepareConsole();
   await ensureNoConflictingEnvironment();
   if (process.argv.includes("--saved-only")) {

@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { GuidedAdminWorkspace } from "./GuidedAdminWorkspace";
 import { App } from "./App";
 import { completeOidc, signIn } from "./admin";
 import { apiOrigin, checkProbe } from "./api";
@@ -20,6 +21,46 @@ it("clears an unmatched OIDC callback without exchanging the code", async () => 
   expect(sessionStorage.getItem("authlab.oidc.login")).toBeNull();
   expect(location.search).toBe("");
   expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it("manages group members and roles by name and resets the removal confirmation", async () => {
+  const session = {
+    token: "s".repeat(43), sessionId: "session", expiresAt: new Date(Date.now() + 900000).toISOString(),
+    user: { id: "operator", email: "access@example.invalid", duty: "ACCESS" as const },
+    scope: { tenantId: "tenant", applicationId: "platform", platform: true },
+  };
+  let member = false;
+  let assigned = false;
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/members/u1")) member = init?.method === "PUT";
+    if (url.endsWith("/roles/r1")) assigned = init?.method === "PUT";
+    const data = url.endsWith("/groups") ? [{ id: "g1", name: "Engineering",
+      groupMemberships: member ? [{ membership: { userId: "u1" } }] : [],
+      groupRoles: assigned ? [{ roleId: "r1" }] : [] }]
+      : url.endsWith("/group-candidates") ? [{ id: "u1", label: "Sam", active: true }]
+      : url.endsWith("/roles") ? [{ id: "r1", name: "Reader" }] : {};
+    return { ok: true, json: async () => ({ data }) };
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<GuidedAdminWorkspace section="groups" session={session} onSessionExpired={vi.fn()} />);
+  fireEvent.click(await screen.findByText("Use record"));
+  const choose = (label: string, value: string) => fireEvent.change(screen.getByRole("combobox", { name: label }), { target: { value } });
+  choose("User ID", "u1");
+  fireEvent.click(screen.getByText("Run task"));
+  expect(await screen.findByText("Sam")).toBeInTheDocument();
+  choose("Task", "put /groups/:groupId/roles/:roleId");
+  choose("Role", "r1");
+  fireEvent.click(screen.getByText("Run task"));
+  expect(await screen.findByText("Reader")).toBeInTheDocument();
+  choose("Task", "delete /groups/:groupId/members/:userId");
+  choose("User ID", "u1");
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByText("Run task"));
+  expect(await screen.findByText("No members")).toBeInTheDocument();
+  expect(screen.getByRole("checkbox")).not.toBeChecked();
+  expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("/groups/g1/members/u1"),
+    expect.objectContaining({ method: "DELETE", headers: expect.objectContaining({ Authorization: "Bearer " + session.token }) }));
+  expect(fetchMock).not.toHaveBeenCalledWith(expect.stringMatching(/\/users$/), expect.anything());
 });
 
 function mockProbes(ready = true) {
@@ -67,9 +108,9 @@ describe("console", () => {
     mockProbes();
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Documentation" }));
-    expect(screen.getByText("36 operations · Page 1 of 4")).toBeInTheDocument();
+    expect(screen.getByText("39 operations · Page 1 of 4")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Next page" }));
-    expect(screen.getByText("36 operations · Page 2 of 4")).toBeInTheDocument();
+    expect(screen.getByText("39 operations · Page 2 of 4")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Search API operations"), { target: { value: "simulate" } });
     expect(screen.getByText("1 operation · Page 1 of 1")).toBeInTheDocument();
     expect(within(screen.getByRole("table")).getByText("POST")).toBeInTheDocument();

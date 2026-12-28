@@ -1,6 +1,7 @@
 // Loopback-only, disposable development launcher. No user environment file is loaded.
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, writeFileSync, unlinkSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
@@ -17,7 +18,9 @@ import { seed } from "./seed.ts";
 
 const testing = process.argv.includes("--test");
 const host = "127.0.0.1";
-const port = testing ? 55441 : 55440;
+// A second disposable instance lets developers compare changes without resetting an open demo.
+const alternate = !testing && process.argv.includes("--alternate");
+const port = testing ? 55441 : alternate ? 55442 : 55440;
 const root = mkdtempSync(join(tmpdir(), "authlab-local-"));
 const password = randomBytes(32).toString("hex");
 const runtimeSecret = randomBytes(32).toString("hex");
@@ -64,7 +67,7 @@ async function start() {
   url.password = runtimeSecret;
   url.pathname = "/authlab";
   db = createDatabase(readConfig({ DATABASE_URL: url.href }));
-  server = createApp(db).listen(testing ? 0 : 13001, host);
+  server = createApp(db).listen(testing ? 0 : alternate ? 13002 : 13001, host);
   await once(server, "listening");
   const target = "http://" + host + ":" + server.address().port;
   delete process.env.VITE_API_ORIGIN;
@@ -77,7 +80,7 @@ async function start() {
       "import.meta.env.VITE_DEMO_PLATFORM": JSON.stringify(applicationId),
       "import.meta.env.VITE_API_ORIGIN": JSON.stringify(""),
     },
-    server: { host, strictPort: true, port: testing ? 15174 : 15173, proxy: { "/api": target } } });
+    server: { host, strictPort: true, port: testing ? 15174 : alternate ? 15175 : 15173, proxy: { "/api": target } } });
   await web.listen();
   const origin = web.resolvedUrls.local[0];
   for (const { duty, email, password } of operators) {
@@ -87,7 +90,7 @@ async function start() {
     const { data } = await login.json();
     const headers = { Authorization: "Bearer " + data.token, "Content-Type": "application/json" };
     const path = "api/admin/tenants/" + tenantId + "/applications/" + applicationId;
-    for (const list of duty === "IDENTITY" ? ["users"] : duty === "ACCESS" ? ["groups", "roles", "permissions"] : []) {
+    for (const list of duty === "IDENTITY" ? ["users"] : duty === "ACCESS" ? ["groups", "roles", "permissions", "group-candidates"] : []) {
       const response = await fetch(origin + path + "/" + list, { headers });
       if (!response.ok || !(await response.json()).data.length) throw new Error("Directory check failed");
     }
@@ -128,5 +131,12 @@ catch (error) {
     const { pg_ctl } = await import("@embedded-postgres/windows-x64");
     spawnSync(pg_ctl, ["stop", "-W", "-D", join(root, "data"), "-m", "fast"], { windowsHide: true });
   }
-  await stopping;
+  try {
+    await stopping;
+  } catch (error) {
+    // PostgreSQL has exited, but Windows can briefly retain a handle to the disposable data directory.
+    const data = join(root, "data");
+    if (process.platform !== "win32" || error?.code !== "EBUSY" || error.path !== data) throw error;
+    await rm(data, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
+  }
 }
