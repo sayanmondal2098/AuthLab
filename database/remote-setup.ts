@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
-import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { constants } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
@@ -24,6 +24,18 @@ const configSchema = z.strictObject({
   applicationId: z.uuid(),
   email: z.email().max(320),
 });
+const setupModes = ["empty", "preserve"] as const;
+type SetupMode = typeof setupModes[number];
+const authlabTables = [
+  "Tenant", "User", "UserProfile", "TenantMembership", "Credential", "Group", "GroupMembership",
+  "Application", "ServiceAccount", "Role", "Permission", "RolePermission", "UserRole", "GroupRole",
+  "RoleHierarchy", "AuthorizationPolicy", "TemporaryRoleAssignment", "OAuthClient", "RedirectUri",
+  "OAuthGrant", "UserConsent", "RefreshToken", "SamlProvider", "SigningKeyMetadata", "Session",
+  "MfaMethod", "RecoveryCode", "LoginAttempt", "AuditLog", "SecurityEvent", "ServiceAccountRole",
+  "OidcState",
+];
+const authlabTypes = ["PolicyEffect", "MfaKind", "Severity", "OperatorDuty"];
+const authlabFunctions = ["authlab_touch", "authlab_prune", "authlab_immutable_tenant_id"];
 
 class SetupError extends Error {}
 
@@ -150,7 +162,40 @@ async function emptyDatabase(client: pg.Client) {
   }
 }
 
-export async function setup(ownerUrl: URL, email: string, password: string, onRoleCreated?: (role: string) => void) {
+async function ensureNoAuthlabConflicts(client: pg.Client) {
+  const migrationDirectories = await readdir("database/migrations", { withFileTypes: true });
+  const authlabIndexes = new Set<string>();
+  for (const entry of migrationDirectories) {
+    if (!entry.isDirectory()) continue;
+    const migration = await readFile(`database/migrations/${entry.name}/migration.sql`, "utf8");
+    for (const [, name] of migration.matchAll(/^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\s+"?([A-Za-z_][A-Za-z0-9_]*)"?\s+ON\b/gm)) {
+      authlabIndexes.add(name);
+    }
+  }
+  const relations = await client.query<{ name: string }>(`
+    SELECT c.relname AS name FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relname = ANY($1::text[])
+  `, [[...authlabTables, ...authlabIndexes, "_prisma_migrations"]]);
+  const types = await client.query<{ name: string }>(`
+    SELECT t.typname AS name FROM pg_type t
+    JOIN pg_namespace n ON n.oid = t.typnamespace
+    WHERE n.nspname = 'public' AND t.typname = ANY($1::text[])
+  `, [authlabTypes]);
+  const functions = await client.query<{ name: string }>(`
+    SELECT p.proname AS name FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public' AND p.proname = ANY($1::text[])
+  `, [authlabFunctions]);
+  const conflicts = [...relations.rows, ...types.rows, ...functions.rows].map(row => row.name);
+  if (conflicts.length) {
+    throw new SetupError(`Existing database objects conflict with AuthLab (${[...new Set(conflicts)].join(", ")}). No migrations were run; choose another database or resolve the name conflicts.`);
+  }
+}
+
+export async function setup(ownerUrl: URL, email: string, password: string,
+  mode: SetupMode = "empty", onRoleCreated?: (role: string) => void) {
+  if (!setupModes.includes(mode)) throw new SetupError("Invalid database setup mode.");
   const enableChannelBinding = ownerUrl.searchParams.get("channel_binding") === "prefer";
   const owner = new pg.Client({ connectionString: ownerUrl.href, enableChannelBinding, connectionTimeoutMillis: 10000 });
   const role = `authlab_run_${randomBytes(8).toString("hex")}`;
@@ -163,14 +208,29 @@ export async function setup(ownerUrl: URL, email: string, password: string, onRo
   let changesStarted = false;
   try {
     await owner.connect();
-    await emptyDatabase(owner);
+    if (mode === "empty") await emptyDatabase(owner);
+    await ensureNoAuthlabConflicts(owner);
     changesStarted = true;
+    const initialMigration = "202612280001_identity";
+    if (mode === "preserve") {
+      await owner.query(await readFile(`database/migrations/${initialMigration}/migration.sql`, "utf8"));
+      const baseline = spawnSync(process.execPath, ["node_modules/prisma/build/index.js", "migrate",
+        "resolve", "--applied", initialMigration, "--config", "database/prisma.config.ts"], {
+        env: { ...process.env, AUTHLAB_MIGRATION_URL: ownerUrl.href },
+        encoding: "utf8", maxBuffer: 1024 * 1024,
+      });
+      if (baseline.status !== 0) {
+        throw new SetupError("Could not record the initial AuthLab migration. Review the database before retrying.");
+      }
+    }
     const migrate = spawnSync(process.execPath, ["node_modules/prisma/build/index.js", "migrate", "deploy",
       "--config", "database/prisma.config.ts"], {
       env: { ...process.env, AUTHLAB_MIGRATION_URL: ownerUrl.href },
       encoding: "utf8", maxBuffer: 1024 * 1024,
     });
-    if (migrate.status !== 0) throw new SetupError("Migration failed. Check the target and migration status before retrying.");
+    if (migrate.status !== 0) {
+      throw new SetupError("Migration failed. Check the target and migration status before retrying.");
+    }
     await owner.query(`CREATE ROLE ${role} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD '${runtimePassword}'`);
     roleCreated = true;
     onRoleCreated?.(role);
@@ -246,10 +306,19 @@ export async function verifyStartupCredentials(config: z.infer<typeof configSche
 
 export async function confirmRemoteSetup(ask: (label: string) => Promise<string>) {
   for (;;) {
-    const answer = (await ask("Proceed with setup? Type yes or no (default: no):")).trim().toLowerCase();
+    const answer = (await ask("Type YES to continue, or NO (or press Enter) to cancel:")).trim().toLowerCase();
     if (answer === "yes" || answer === "y") return true;
     if (answer === "" || answer === "no" || answer === "n") return false;
     console.log("Please enter yes or no.");
+  }
+}
+
+export async function chooseSetupMode(ask: (label: string) => Promise<string>): Promise<SetupMode> {
+  for (;;) {
+    const answer = (await ask("Choose 1 or 2 (default: 1):")).trim();
+    if (answer === "" || answer === "1") return "empty";
+    if (answer === "2") return "preserve";
+    console.log("Enter 1 or 2.");
   }
 }
 
@@ -300,11 +369,21 @@ async function main() {
       input.close();
       return await start(runtimeUrl.href);
     }
-    console.log("First-time setup modifies an EMPTY, isolated Neon development database.");
+    console.log("First-time setup adds AuthLab to an isolated Neon development database.");
     console.log("It applies migrations, creates a restricted runtime role, and provisions one IDENTITY operator.");
     console.log("Rotate any previously exposed database password before continuing.");
+    console.log("Choose how AuthLab should use the target database:");
+    console.log("1. Empty public schema (recommended).");
+    console.log("2. Existing tables/data: preserve them and add AuthLab tables in public.");
+    console.log("   Setup stops before migrations if existing objects have conflicting names.");
+    const mode = await chooseSetupMode(ask);
+    if (mode === "preserve") {
+      console.log("Back up the database first. AuthLab will add tables, functions, and a restricted login role.");
+      console.log("Existing data is not imported into AuthLab or modified by the setup.");
+    }
     console.log("Create an AuthLab administrator: enter an email address you choose, for example admin@example.com.");
-    console.log("Choose a new password of 15 to 256 characters; do not use your Neon database password.");
+    console.log("Password policy: 15 to 256 characters; any characters are allowed (no uppercase, number, or symbol rule).");
+    console.log("Do not use your Neon database password.");
     console.log("The password will not appear as you type; press Enter after each entry.");
     console.log("Keep these AuthLab credentials for future starts and browser sign-in.");
     const email = z.email().max(320).toLowerCase().parse(await ask("New AuthLab admin email:"));
@@ -312,12 +391,14 @@ async function main() {
     if (password.length < 15 || password.length > 256) throw new SetupError("Password must contain 15 to 256 characters.");
     if (password !== await ask("Re-enter AuthLab admin password (hidden):", true)) throw new SetupError("Passwords do not match.");
     console.log(`Target host: ${ownerUrl.hostname}\nTarget database: ${decodeURIComponent(ownerUrl.pathname.slice(1))}`);
-    console.log("Only proceed if this is an EMPTY, isolated development branch with no sensitive data,");
-    console.log("and you approve database schema changes and creation of a restricted login role.");
+    console.log(mode === "empty"
+      ? "Only proceed if this is an isolated development branch with an empty public schema and no sensitive data."
+      : "Only proceed if you approve adding AuthLab objects to this isolated development database.");
+    console.log("Setup will apply schema changes and create a restricted login role.");
     if (!await confirmRemoteSetup(ask)) {
       throw new SetupError("Setup cancelled; no remote changes were made.");
     }
-    const config = await setup(ownerUrl, email, password);
+    const config = await setup(ownerUrl, email, password, mode);
     try {
       await writeFile(file, JSON.stringify(config, null, 2) + "\n", {
         mode: 0o600, flag: constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY,
