@@ -466,18 +466,29 @@ function terminalQuestions() {
 
 type NewDuty = "ACCESS" | "REVIEW";
 
-export async function existingAccount(db: PrismaClient, tenantId: string, email: string) {
+export async function existingAccount(db: PrismaClient, tenantId: string, email: string, applicationId?: string) {
   return db.$transaction(async tx => {
     await tx.$queryRaw`SELECT set_config('authlab.tenant', ${tenantId}, true), set_config('authlab.application', '', true)`;
-    return tx.user.findFirst({
+    const account = await tx.user.findFirst({
       where: { tenantId, email: email.toLowerCase() }, select: { operatorDuty: true },
     });
+    if (!applicationId || account?.operatorDuty !== "IDENTITY") return account;
+    await tx.$queryRaw`SELECT set_config('authlab.application', ${applicationId}, true)`;
+    const grant = await tx.userRole.findFirst({
+      where: { tenantId, applicationId, application: { platform: true },
+        membership: { user: { email: email.toLowerCase() } },
+        role: { system: true, name: "@iam.access",
+          rolePermissions: { some: { permission: { code: "iam.access" } } } } },
+      select: { id: true },
+    });
+    return { ...account, platformAccess: !!grant };
   });
 }
 
 export async function askOperatorEmail(
   duty: NewDuty, ask: (label: string) => Promise<string>,
-  lookup: (email: string) => Promise<{ operatorDuty: string | null } | null>,
+  lookup: (email: string) => Promise<{ operatorDuty: string | null; platformAccess?: boolean } | null>,
+  savedEmail?: string,
 ) {
   while (true) {
     const input = (await ask("New " + duty + " operator email (blank to cancel)")).trim();
@@ -489,8 +500,18 @@ export async function askOperatorEmail(
     }
     const account = await lookup(parsed.data);
     if (!account) return parsed.data;
+    if (duty === "ACCESS" && account.operatorDuty === "IDENTITY") {
+      if (account.platformAccess) {
+        console.log("This IDENTITY admin already has platform ACCESS. Sign in with the existing email and password.");
+        return;
+      }
+      if (parsed.data === savedEmail?.toLowerCase()) {
+        console.log("To use this saved IDENTITY admin, run npm run db:operator:access -- grant. No account was changed.");
+        return;
+      }
+    }
     const kind = account.operatorDuty ? "an operator with duty " + account.operatorDuty : "an ordinary user";
-    console.log("This email already belongs to " + kind + " in this tenant. Each operator needs a separate account.");
+    console.log("This email already belongs to " + kind + " in this tenant.");
     if (account.operatorDuty === duty) console.log("To use that account, cancel and sign in with its existing password.");
     else console.log("Enter a different email for " + duty + ". No existing account will be changed.");
   }
@@ -546,7 +567,7 @@ async function addSavedOperator() {
     const duty = z.enum(["ACCESS", "REVIEW"]).parse((await ask("Duty (ACCESS or REVIEW)")).toUpperCase());
     const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url.href, enableChannelBinding: true }) });
     try {
-      const email = await askOperatorEmail(duty, ask, address => existingAccount(db, tenantId, address));
+      const email = await askOperatorEmail(duty, ask, address => existingAccount(db, tenantId, address, applicationId), saved.email);
       if (!email) return;
       const password = await ask("New password (15 to 256 characters, hidden)", true);
       if (password.length < 15 || password.length > 256) throw new SetupError("Password must be 15 to 256 characters.");

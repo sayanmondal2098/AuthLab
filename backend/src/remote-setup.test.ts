@@ -17,6 +17,17 @@ describe("remote development setup", () => {
     } finally { log.mockRestore(); }
   });
 
+  it.each([true, false])("recognizes the saved admin without creating another operator (ACCESS %s)", async platformAccess => {
+    const ask = vi.fn().mockResolvedValueOnce("Owner@example.invalid");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const lookup = async () => ({ operatorDuty: "IDENTITY", platformAccess });
+      expect(await askOperatorEmail("ACCESS", ask, lookup, "owner@example.invalid")).toBeUndefined();
+      expect(log).toHaveBeenCalledWith(expect.stringContaining(platformAccess ? "already has platform ACCESS" : "db:operator:access -- grant"));
+      expect(ask).toHaveBeenCalledTimes(1);
+    } finally { log.mockRestore(); }
+  });
+
   it("allows cancellation and hides database error details", async () => {
     const lookup = vi.fn();
     expect(await askOperatorEmail("ACCESS", async () => "", lookup)).toBeUndefined();

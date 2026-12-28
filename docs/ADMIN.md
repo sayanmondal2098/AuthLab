@@ -36,7 +36,9 @@ It never upgrades an ordinary account. Sign in through `npm run dev:saved`
 with the new operator email. Existing IDENTITY accounts retain their duties.
 
 The command checks each email in the saved tenant before asking for a password.
-If the email is already registered, enter another address or press Enter on
+For ACCESS, entering the saved IDENTITY email shows whether to sign in or run
+the grant command and exits without changing credentials.
+For other registered emails, enter another address or press Enter on
 an empty line to cancel. For example, if your mail provider supports aliases,
 you can use `name+access@example.com` for a separate personal lab account.
 Use a distinct password. For independent oversight, use separate operators

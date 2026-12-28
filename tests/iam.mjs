@@ -85,6 +85,10 @@ export async function verifyIam({ fixtures, owner, runtime }) {
   await assert.rejects(setPlatformAccess(owner, { ...grant, tenantId: foreign.scope.tenantId }));
   assert.equal(await setPlatformAccess(owner, grant), true);
   await api(platform, before)("get", "/groups", null, 401);
+  assert.deepEqual(await existingAccount(owner, platform.tenantId, credentialInput.email, platform.applicationId),
+    { operatorDuty: "IDENTITY", platformAccess: true });
+  assert.deepEqual(await existingAccount(owner, platform.tenantId, credentialInput.email, a.scope.applicationId),
+    { operatorDuty: "IDENTITY", platformAccess: false });
   const shared = await loginAdmin();
   assert.equal(shared.user.id, credentialOperator.userId);
   assert.deepEqual(shared.user.duties, ["IDENTITY", "ACCESS"]);
