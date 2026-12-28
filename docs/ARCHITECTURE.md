@@ -58,8 +58,9 @@ only listed origins, required methods, and the `Authorization` and
 cookies; CORS is not a substitute for server-side authentication or scope
 checks. The public health probes remain anonymous. Never embed a secret in a
 frontend build.
-The Pages workflow publishes only the frontend after its tests and build
-succeed; it does not deploy the API or database.
+The [manual release](DEPLOY_GCP.md) gates Pages on a verified Cloud Run
+revision. It validates Neon migration checksums using a read-only connection.
+Schema changes require separate approval.
 
 ## Identity and authorization
 

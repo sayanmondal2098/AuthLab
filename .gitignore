@@ -156,6 +156,8 @@ vite.config.ts.timestamp-*
 .nx/workspace-data
 .nx/migrate-runs
 
+gha-creds-*.json
+
 # Prisma client and local Compose settings
 /backend/src/generated/
 /infra/local.env

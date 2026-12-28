@@ -232,9 +232,13 @@ configuration and limitations. [Next steps](docs/NEXT_STEPS.md) and
 The [product scope and threat model](docs/PRODUCT_SCOPE.md) records lifecycle
 assumptions, trust boundaries, residual risks, and release gates.
 
-The GitHub Pages workflow builds and publishes the frontend on pushes to
-`main`. In repository settings, choose **Pages > Build and deployment >
-Source > GitHub Actions**. The optional repository Actions variable
-`VITE_API_ORIGIN` must contain only a public canonical HTTPS API origin, not
-a secret. Pages does not host the API or database. No backend deployment is
-included; keep the project at zero spend.
+## Release to Cloud Run and GitHub Pages
+
+Pushes run CI. The manual [Release AuthLab workflow](.github/workflows/pages.yml)
+requires an approved release from `main`. It checks Neon migration history
+read-only, publishes a container to Artifact Registry and verifies the Cloud
+Run API before publishing Pages. Both HTTPS endpoints must pass verification.
+
+Follow the [deployment checklist](docs/DEPLOY_GCP.md) for cost review,
+Workload Identity Federation, secret versions, verification and rollback.
+No workflow provisions infrastructure or applies migrations to Neon.

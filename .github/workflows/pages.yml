@@ -1,51 +1,119 @@
-name: Deploy frontend to GitHub Pages
-
+name: Release AuthLab
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Type RELEASE after approval of the target, costs and migration history
+        required: true
+        type: string
 
 permissions: {}
-
 concurrency:
   group: github-pages
   cancel-in-progress: false
 
 jobs:
-  build:
+  verify:
+    if: github.repository == 'sayanmondal2098/AuthLab' && github.ref == 'refs/heads/main' && inputs.confirmation == 'RELEASE'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  backend:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      revision: ${{ steps.deploy.outputs.revision }}
+      tenant: ${{ steps.deploy.outputs.tenant }}
+    env:
+      DB_VERSION: ${{ vars.DB_VERSION }}
+      TENANTS_VERSION: ${{ vars.TENANTS_VERSION }}
+      CONSOLE_VERSION: ${{ vars.CONSOLE_VERSION }}
+      NEON_HOST: ${{ vars.NEON_HOST }}
+      NEON_DATABASE: ${{ vars.NEON_DATABASE }}
+      OIDC_TENANT_ID: ${{ vars.OIDC_TENANT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Verify approved Neon history without applying changes
+        run: node infra/release.mjs history
+        env:
+          NEON_HISTORY_URL: ${{ secrets.NEON_HISTORY_URL }}
+      - name: Build API before obtaining cloud credentials
+        run: docker build --target api --tag authlab-candidate .
+      - name: Build the console against the canonical origin
+        run: |
+          VITE_API_ORIGIN="$(node infra/release.mjs origin)" npm run build --workspace @authlab/web
+          sed -i "s|</head>|<meta name='release' content=\"$GITHUB_SHA\"></head>|" frontend/dist/index.html
+          echo "$GITHUB_SHA" > frontend/dist/version.txt
+          grep -Fql "$(node infra/release.mjs origin)" frontend/dist/assets/*.js
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: frontend/dist
+          retention-days: 7
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          project_id: authlab-519020
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: authlab-deploy@authlab-519020.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - name: Publish immutable image, deploy revision and check HTTPS
+        id: deploy
+        run: bash infra/deploy.sh
+
+  pages:
+    needs: backend
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
-      pages: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - uses: actions/configure-pages@v5
-      - run: npm ci
-      - run: npm run test --workspace @authlab/web
-      - run: npm run build --workspace @authlab/web
-        env:
-          VITE_API_ORIGIN: ${{ vars.VITE_API_ORIGIN }}
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: frontend/dist
-
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
       pages: write
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.publish.outputs.page_url }}
     steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - id: publish
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      - name: Verify both live HTTPS endpoints
+        run: node infra/release.mjs all
+        env:
+          REVISION: ${{ needs.backend.outputs.revision }}
+          OIDC_TENANT_ID: ${{ needs.backend.outputs.tenant }}
+
+  report:
+    needs: [verify, backend, pages]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions: {}
+    env:
+      VERIFIED: ${{ needs.verify.result }}
+      BACKEND: ${{ needs.backend.result }}
+      PAGES: ${{ needs.pages.result }}
+      REVISION: ${{ needs.backend.outputs.revision }}
+    steps:
+      - run: |
+          {
+            echo "## AuthLab $GITHUB_SHA"
+            echo "- CI and isolated migrations - $VERIFIED"
+            echo "- Neon history, API rollout and HTTPS - $BACKEND ($REVISION)"
+            echo "- Pages and combined HTTPS - $PAGES"
+          } >> "$GITHUB_STEP_SUMMARY"
+          [[ "$VERIFIED/$BACKEND/$PAGES" == success/success/success ]]

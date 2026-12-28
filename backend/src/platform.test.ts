@@ -30,6 +30,22 @@ describe("runtime configuration", () => {
     expect(() => readConfig({ DATABASE_URL, LOCAL_DB_PASSWORD: "x" })).toThrow(/Ambiguous/);
   });
 
+  it("binds the release to its console origin and Neon endpoint", () => {
+    const url = new URL("https://ep-demo-pooler.region.neon.tech/demo?sslmode=verify-full");
+    const release = {
+      NODE_ENV: "production", DATABASE_URL: url.href.replace("https:", "postgresql:"),
+      EXPECTED_DB_HOST: "ep-demo.region.neon.tech", EXPECTED_DB_NAME: "demo",
+      CONSOLE_CALLBACK: "https://console.example.invalid/AuthLab/",
+      WEB_ORIGINS: "https://console.example.invalid", CONSOLE_OIDC: "{}",
+    };
+    expect(readConfig(release).CONSOLE_CALLBACK).toBe(release.CONSOLE_CALLBACK);
+    for (const change of [{ EXPECTED_DB_HOST: "other.neon.tech" }, { EXPECTED_DB_NAME: "other" },
+      { DATABASE_URL: release.DATABASE_URL.replace("verify-full", "disable") },
+      { CONSOLE_CALLBACK: "https://untrusted.invalid/" }, { CONSOLE_OIDC: undefined }]) {
+      expect(() => readConfig({ ...release, ...change })).toThrow();
+    }
+  });
+
   it("accepts only unique canonical HTTPS browser origins", () => {
     expect(readConfig({ WEB_ORIGINS: "https://console.example.invalid, https://admin.example.invalid" }).WEB_ORIGINS)
       .toEqual(["https://console.example.invalid", "https://admin.example.invalid"]);

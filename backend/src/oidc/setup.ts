@@ -33,6 +33,9 @@ export async function issuerRouter(config: Config, store: Store | undefined, env
   const routes = Router({ caseSensitive: true });
   if (config.CONSOLE_OIDC) {
     if (!store) throw new Error("Console login needs a database");
+    if (config.CONSOLE_CALLBACK && JSON.parse(config.CONSOLE_OIDC).redirectUri !== config.CONSOLE_CALLBACK) {
+      throw new Error("Console redirect does not match this deployment");
+    }
     routes.use(consoleOidc(store, config.CONSOLE_OIDC, config.NODE_ENV === "production"));
   }
   if (!config.OIDC_TENANTS) return routes;

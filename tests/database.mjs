@@ -1,3 +1,4 @@
+import { compareHistory } from "../infra/release.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { withScope } from "../backend/src/platform/scope.ts";
@@ -13,6 +14,12 @@ export async function verify({ fixtures, owner, runtime }) {
   const foreignKey = operation => assert.rejects(run(operation), { code: "P2003" });
   const denied = operation => assert.rejects(operation, /row-level security|permission denied|violates check constraint/i);
 
+  const migrations = await owner.$queryRaw`
+    SELECT migration_name, checksum, finished_at FROM public._prisma_migrations WHERE rolled_back_at IS NULL`;
+  compareHistory(migrations);
+  assert.throws(() => compareHistory(migrations.slice(1)), /count mismatch/);
+  assert.throws(() => compareHistory(migrations.map(row => ({ ...row, checksum: "" }))), /changed migration/);
+  assert.throws(() => compareHistory(migrations.map(row => ({ ...row, finished_at: null }))), /failed/);
   const tables = await owner.$queryRaw`
     SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class
     WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND relname != '_prisma_migrations'`;

@@ -7,6 +7,9 @@ const schema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3001),
   HOST: z.enum(["127.0.0.1", "0.0.0.0"]).optional(),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+  CONSOLE_CALLBACK: z.url().optional(),
+  EXPECTED_DB_HOST: z.string().min(1).optional(),
+  EXPECTED_DB_NAME: z.string().min(1).optional(),
   CONSOLE_OIDC: z.string().min(1).optional(),
   OIDC_TENANTS: z.string().min(1).optional(),
   OIDC_TRUST_PROXY: z.enum(["true", "false"]).default("false"),
@@ -54,6 +57,22 @@ export function readConfig(env: NodeJS.ProcessEnv) {
     throw new ConfigError("WEB_ORIGINS must be a comma-separated list of unique canonical HTTPS origins.");
   }
   if (production && !config.DATABASE_URL) throw new ConfigError("DATABASE_URL required");
+  if (config.CONSOLE_CALLBACK) {
+    const callback = new URL(config.CONSOLE_CALLBACK);
+    if (!config.CONSOLE_OIDC || !webOrigins.includes(callback.origin) ||
+        callback.search || callback.hash || callback.username || callback.password) {
+      throw new ConfigError("Invalid console callback");
+    }
+  }
+  if (config.EXPECTED_DB_HOST || config.EXPECTED_DB_NAME) {
+    const db = config.DATABASE_URL && new URL(config.DATABASE_URL);
+    if (!db || db.hostname.replace(/-pooler\./, ".") !== config.EXPECTED_DB_HOST ||
+        db.pathname !== "/" + config.EXPECTED_DB_NAME ||
+        db.searchParams.get("sslmode") !== "verify-full" || db.searchParams.getAll("sslmode").length !== 1 ||
+        [...db.searchParams.keys()].some(key => !["sslmode", "channel_binding"].includes(key))) {
+      throw new ConfigError("Unexpected runtime database target");
+    }
+  }
   if (config.LOCAL_DB_PASSWORD && config.DATABASE_URL) {
     throw new ConfigError("Ambiguous database configuration");
   }

@@ -16,6 +16,7 @@ export function createApp(database?: Database, log?: Logger, issuers?: Router, w
     const requestId = randomUUID();
     const started = performance.now();
     res.locals.requestId = requestId;
+    if (process.env.K_REVISION) res.set("X-AuthLab-Revision", process.env.K_REVISION);
     res.set({ "X-Request-Id": requestId, "Cache-Control": "no-store" });
     res.on("finish", () => {
       log?.info({
