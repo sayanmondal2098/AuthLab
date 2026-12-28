@@ -186,6 +186,8 @@ The [architecture](docs/ARCHITECTURE.md) describes the modular monolith,
 Run and Neon deployment. [Developer notes](docs/DEVELOPER_NOTES.md) cover
 configuration and limitations. [Next steps](docs/NEXT_STEPS.md) and
 [build prompts](docs/BUILD_PROMPTS.md) track the IAM work.
+The [product scope and threat model](docs/PRODUCT_SCOPE.md) records lifecycle
+assumptions, trust boundaries, residual risks, and release gates.
 
 The GitHub Pages workflow builds and publishes the frontend on pushes to
 `main`. In repository settings, choose **Pages > Build and deployment >
